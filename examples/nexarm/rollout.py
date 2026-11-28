@@ -42,6 +42,8 @@ def parse_args():
     )
     parser.add_argument("--repo-id", default=None, help="Optional: save rollout dataset (e.g. YOUR_HF_USERNAME/eval_nexarm)")
     parser.add_argument("--duration", type=float, default=30.0, help="Seconds to run, then stop (0 = until Ctrl+C)")
+    parser.add_argument("--display", action="store_true",
+                        help="Open the Rerun viewer (needs the `rerun` binary; off by default on this box)")
     return parser.parse_args()
 
 
@@ -54,7 +56,7 @@ def main():
     backend = int(default_capture_backend())
 
     cameras_json = (
-        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"backend":{backend},"rotation":180}},'
+        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"fourcc":"MJPG","backend":{backend},"rotation":180}},'
         f'"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps},"backend":{backend}}}}}'
     )
 
@@ -65,7 +67,7 @@ def main():
         "--robot.type=nexarm_follower",
         f"--robot.port={args.follower_port}",
         f"--robot.cameras={cameras_json}",
-        "--display_data=true",
+        f"--display_data={'true' if args.display else 'false'}",
         f"--duration={args.duration}",
         # The startup pose read can be a 0/4095 rail on this follower; driving
         # back to it at shutdown would slam the arm. Hold the final pose instead.

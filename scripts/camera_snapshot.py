@@ -20,6 +20,7 @@ index + resolution. The saved still is what gets classified by content:
   laptop webcam = the odd index out (often the only one not in the robot view).
   (This docstring is a raw string so the Windows paths above stay literal.)
 """
+import glob
 import os
 from pathlib import Path
 
@@ -33,9 +34,21 @@ MAX_INDEX = 4  # wrist, webcam, stand, and room for a stray USB cam
 BACKEND = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_V4L2
 
 
+def capture_indexes() -> list[int]:
+    """Windows: fixed range. Linux: the nodes the kernel actually exposes.
+
+    A UVC camera exposes a capture node plus a metadata node, and two cameras
+    push the second one past index 3, so a fixed range misses it on Linux.
+    """
+    if os.name == "nt":
+        return list(range(MAX_INDEX))
+    nodes = glob.glob("/sys/class/video4linux/video*")
+    return sorted(int(Path(n).name[len("video"):]) for n in nodes)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for i in range(MAX_INDEX):
+    for i in capture_indexes():
         cap = cv2.VideoCapture(i, BACKEND)
         if not cap.isOpened():
             print(f"idx {i}: no cam")

@@ -102,12 +102,15 @@ def main():
     args = parse_args()
 
     # Wrist first at 320x240: this laptop cannot open two 640x480 kit cams at once (USB bandwidth).
+    # fourcc=MJPG is required on Linux: the wrist UVC exposes 320x240 only in MJPG (YUYV is
+    # 640x480-only), and MJPG mode only advertises 30 fps.
     camera_config = {
         "wrist": OpenCVCameraConfig(
             index_or_path=args.wrist_cam,
             width=320,
             height=240,
             fps=args.fps,
+            fourcc="MJPG",
             backend=default_capture_backend(),
             rotation=Cv2Rotation.ROTATE_180,
         ),

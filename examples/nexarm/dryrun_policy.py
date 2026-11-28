@@ -27,15 +27,20 @@ def infer(policy_path: str, state: np.ndarray, wrist: np.ndarray, front: np.ndar
     from lerobot.policies.factory import make_pre_post_processors
     from lerobot.policies.utils import prepare_observation_for_inference
 
-    policy = ACTPolicy.from_pretrained(policy_path).to("cuda").eval()
-    pre, post = make_pre_post_processors(policy.config, pretrained_path=policy_path)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    policy = ACTPolicy.from_pretrained(policy_path).to(dev).eval()
+    pre, post = make_pre_post_processors(
+        policy.config,
+        pretrained_path=policy_path,
+        preprocessor_overrides={"device_processor": {"device": dev}},
+    )
     obs = {
         "observation.state": state.astype(np.float32),
         "observation.images.wrist": np.ascontiguousarray(wrist),
         "observation.images.front": np.ascontiguousarray(front),
     }
     with torch.inference_mode():
-        batch = pre(prepare_observation_for_inference(obs, torch.device("cuda")))
+        batch = pre(prepare_observation_for_inference(obs, torch.device(dev)))
         chunk = post(policy.predict_action_chunk(batch))
     return chunk.squeeze(0).cpu().numpy()
 
@@ -84,7 +89,7 @@ def main() -> None:
 
     cams = {
         "wrist": OpenCVCameraConfig(
-            index_or_path=args.wrist_cam, width=320, height=240, fps=args.fps,
+            index_or_path=args.wrist_cam, width=320, height=240, fps=args.fps, fourcc="MJPG",
             backend=default_capture_backend(), rotation=Cv2Rotation.ROTATE_180,
         ),
         "front": OpenCVCameraConfig(
