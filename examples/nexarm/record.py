@@ -76,6 +76,11 @@ def main():
         f"--dataset.num_episodes={args.num_episodes}",
         f"--dataset.episode_time_s={args.episode_time}",
         f"--dataset.reset_time_s={args.reset_time}",
+        # Without this the dataset is always stamped 30 fps (lerobot's default), whatever
+        # --fps the cameras were given, so the timestamps and video playback lie about
+        # wall-clock time — a 15 fps capture plays back twice as fast. pick3 is stamped
+        # this way. Keep the two in step: record at a rate the loop actually sustains.
+        f"--dataset.fps={args.fps}",
         "--display_data=true",
         "--dataset.push_to_hub=false",
     ]

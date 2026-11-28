@@ -141,6 +141,8 @@ Confirm follower tracks, `shoulder_lift` is mirrored, gripper maps, and Rerun sh
 python examples/nexarm/record.py --follower-port COM6 --leader-port COM7 --front-cam 1 --wrist-cam 0 --fps 15 --repo-id local/nexarm_pick3 --task "Pick up the screwdriver" --num-episodes 30 --episode-time 15 --reset-time 20
 ```
 
+**`--fps` sets the cameras only; `--dataset.fps` sets what the dataset is stamped with, and record.py now passes it** (`--dataset.fps={args.fps}`). Before that fix every capture was stamped 30 fps regardless: `pick3`'s `info.json` says 30, its videos are encoded 30, and its 15,750 frames are exactly 450 per 15 s episode — so if that data really was captured at 15 Hz, its playback and timestamps run at 2× wall-clock. A dataset stamped at the rate you actually sustained keeps training and rollout timing consistent (`lerobot_record`'s own default is 30).
+
 Pass `--fps 15`, not the default 30: this laptop's Python record loop (2 cameras + serial + encode) cannot sustain 30 Hz — it logs `Record loop is running slower (N Hz) than the target FPS` and solves control at ~12 Hz, an unstable aliased loop with a ~2/3 silent frame-drop in every episode. Record at the fps the loop actually sustains (15) so control stays stable and timestamps match real capture; a pick is still smooth at 15 fps. If you see that slower-than-target warning, drop `--fps` until it stops.
 
 Replace COM numbers and camera indexes with this plug-in. New `--repo-id` every capture — never append to a folder already trained or reviewed as hover. `record.py`'s argparse default is 50; the line above is 30. For a motion check use `--num-episodes 1` and a throwaway id (`local/nexarm_practiceN`), then review before a 30.
