@@ -3,6 +3,11 @@ r"""Identify NexArm camera indexes by content, runnable before any capture.
 Re-snapshot whenever USB was unplugged or COM/camera numbering may have
 shuffled. Run with the nexarm conda python from the clone dir:
 
+  # Linux/macOS
+  conda activate nexarm && cd ~/lerobot-nexarm
+  python scripts/camera_snapshot.py
+
+  # Windows (Command Prompt)
   C:\Users\bon3z\miniconda3\Scripts\activate.bat nexarm
   cd /d C:\Users\bon3z\lerobot-nexarm
   python scripts\camera_snapshot.py

@@ -7,7 +7,7 @@ the policy once, and prints the first action chunk next to the current pose.
 The only write to the arm is the normal hold-current-pose on disconnect.
 
 Usage (from C:\\Users\\bon3z\\lerobot-nexarm with nexarm active):
-  python examples/nexarm/dryrun_policy.py --follower-port COM6 --policy-path outputs/train/nexarm_act_pick2/checkpoints/last/pretrained_model --front-cam 2 --wrist-cam 0
+  python examples/nexarm/dryrun_policy.py --follower-port COM6 --policy-path outputs/train/nexarm_act_pick3/checkpoints/last/pretrained_model --front-cam 1 --wrist-cam 0
 """
 
 import argparse
