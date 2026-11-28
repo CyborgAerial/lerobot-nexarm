@@ -32,13 +32,13 @@ a private mirror that `push_snapshot.bat` force-updates with a fixture-free snap
 
     conda create -n nexarm python=3.12 -y
     conda activate nexarm
-    pip install -e ".[nexarm,training]"
+    pip install -e ".[training,viz]"
     pip install "pyserial>=3.5,<4.0"
     pip install -r hermes\requirements-nexarm.txt
     python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('lerobot OK')"
     python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
-`pip install -e ".[nexarm]"` does not pull pyserial — that is the separate line above.
+`pip install -e ".[training,viz]"` does not pull pyserial — that is the separate line above.
 torch 2.11.0 and torchvision 0.26.0 are pinned together; a mismatched pair fails with
 `torchvision::nms does not exist`. `cuda.is_available()` must print True.
 

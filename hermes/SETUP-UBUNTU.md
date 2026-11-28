@@ -30,7 +30,7 @@ which reads like a missing board.
 
     conda create -n nexarm python=3.12 -y
     conda activate nexarm
-    pip install -e ".[nexarm,training]"
+    pip install -e ".[training,viz]"
     pip install "pyserial>=3.5,<4.0"                 # not in the [nexarm] extra
     pip install -r hermes/requirements-nexarm.txt
     python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('lerobot OK')"
@@ -52,7 +52,7 @@ launchers at it with `CONDA_ROOT=... ./run_dashboard.sh`. They look in `CONDA_RO
     .venv/bin/python -m pip install --upgrade pip setuptools wheel
     # CPU wheels: ~200 MB instead of ~2.5 GB of CUDA libraries this box cannot use
     .venv/bin/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-    .venv/bin/python -m pip install -e ".[nexarm,training]"
+    .venv/bin/python -m pip install -e ".[training,viz]"
     .venv/bin/python -m pip install "pyserial>=3.5,<4.0" vosk sounddevice
     .venv/bin/python -c "import torch, lerobot; print(torch.__version__, torch.cuda.is_available())"
 

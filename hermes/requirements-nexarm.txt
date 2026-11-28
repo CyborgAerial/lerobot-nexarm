@@ -1,4 +1,8 @@
-# Installed on top of `pip install -e ".[nexarm,training]"` in the nexarm env.
+# Installed on top of `pip install -e ".[training,viz]"` in the env.
+# NOTE: this fork has no `nexarm` extra (pip warns "does not provide the extra
+# 'nexarm'"); `training` supplies pyserial, `viz` supplies rerun-sdk, and
+# `sounddevice` additionally needs the OS PortAudio library:
+#   Ubuntu: sudo apt install libportaudio2     Windows: already present
 # Versions measured on the original laptop (Windows 11, RTX 4060, driver 566.07).
 # torch and torchvision are pinned TOGETHER: a mismatched pair fails with
 # "torchvision::nms does not exist".

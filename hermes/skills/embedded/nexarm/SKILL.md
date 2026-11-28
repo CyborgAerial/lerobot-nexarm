@@ -34,7 +34,7 @@ Conda env: `nexarm` (Python 3.12)
 - Evaluate any dataset (including a zip from another machine) **before** `lerobot-train`. LeRobot v3 metadata can be perfect while wrist is a face, the table is empty, and the gripper never moves.
 - Give the user **one Command Prompt line at a time**, and put that pasteable line in the same message — never “then send the next line” without printing it. Do not use Hermes venv, Espressif Python, or WindowsApps `python.exe`.
 - Paths here assume Windows user `bon3z`, Miniconda at `%USERPROFILE%\miniconda3` and the clone at `C:\Users\bon3z\lerobot-nexarm`; on another laptop substitute those. `hermes/SETUP-WINDOWS.md` and `hermes/SETUP-UBUNTU.md` in the repo are the per-platform bootstraps, and the launchers plus `web/server.py` resolve their own paths (pass `--follower-port/--leader-port/--front-cam/--wrist-cam` rather than editing code).
-- `pip install -e ".[nexarm]"` does **not** pull `pyserial`. After that extra, always `pip install "pyserial>=3.5,<4.0"` before importing the robot.
+- This fork has **no `nexarm` extra** — `pip install -e ".[nexarm]"` prints `does not provide the extra 'nexarm'` and installs nothing extra. Use `pip install -e ".[training,viz]"`: `training` brings the dataset stack **and pyserial**, `viz` brings **rerun-sdk** (teleoperate/record/rollout `import rerun`; without `viz` they fail on import). Voice-only `vosk` + `sounddevice` are always explicit — `sounddevice` also needs the OS PortAudio library (`libportaudio2` on Ubuntu, present by default on Windows).
 
 ## Windows conda (this PC)
 
@@ -59,7 +59,7 @@ Create/activate (once):
 cd C:\\Users\\bon3z\\lerobot-nexarm
 C:\\Users\\bon3z\\miniconda3\\Scripts\\conda.exe create -n nexarm python=3.12 -y
 C:\\Users\\bon3z\\miniconda3\\Scripts\\activate.bat nexarm
-pip install -e ".[nexarm]"
+pip install -e ".[training,viz]"
 pip install "pyserial>=3.5,<4.0"
 python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('OK')"
 ```
@@ -160,7 +160,7 @@ Unzipped local sets need `--dataset.root` pointing at the dataset folder (`meta/
 On this 8 GB RTX laptop start `--batch_size=8` (32 with two cameras OOMs). CUDA torch must actually be installed in `nexarm` before `--policy.device=cuda`.
 
 ```bat
-pip install -e ".[nexarm,training]"
+pip install -e ".[training,viz]"
 python -m lerobot.scripts.lerobot_train --dataset.repo_id=local/nexarm_pick --dataset.root=<dataset_folder> --policy.type=act --policy.device=cuda --output_dir=outputs/train/nexarm_act --batch_size=8 --steps=100000 --save_freq=25000
 ```
 
