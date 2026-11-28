@@ -30,6 +30,14 @@ CASES = [
     ("next arm run the policy", "rollout"),
     ("next arm release that york", "release"),
     ("next arm go limp", "release"),
+    # gripper: verb+nouns, plus the ways Vosk mangles "gripper" (jar / grabber / griper)
+    ("next arm open the gripper", "gripper_open"),
+    ("next arm open the jaws", "gripper_open"),
+    ("next arm open the jar", "gripper_open"),
+    ("next arm open the grabber", "gripper_open"),
+    ("next arm close the gripper", "gripper_close"),
+    ("next arm close the jaws", "gripper_close"),
+    ("next arm grip it", "gripper_close"),
     ("next arm cancel", "stop"),
     ("next arm what is your status", "status"),
     ("stop", "stop"),                       # panic word needs no wake word

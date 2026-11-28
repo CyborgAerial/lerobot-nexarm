@@ -18,7 +18,9 @@ Safety rules kept from the skill / dashboard:
     cancel the running job immediately,
   * "run the policy" refuses to start unless the arm is within POSE_TOL of the
     recorded pick3 start pose (say "next arm go home" first),
-  * only the named poses in the dashboard can be commanded, never raw ticks.
+  * only the named poses in the dashboard can be commanded, never raw ticks,
+  * "open gripper" / "close gripper" move the JAWS ONLY — the arm holds the pose
+    it is in (that is what lets you drop a tool into the jaws).
 
 Examples:
   python web/voice.py                     # live listening loop
@@ -455,6 +457,19 @@ COMMANDS: list[Cmd] = [
         "motion", "POST", "/api/rollout",
         ask="Run the pick-up-the-screwdriver policy? The arm will move.",
         hint="trained ACT rollout on the pick3 checkpoint"),
+    Cmd("gripper_open", ["open gripper", "open the gripper", "open the jaws", "open jaws",
+                         "open the claw", "open the claws", "spread the jaws",
+                         "gripper open", "jaws open"],
+        "motion", "POST", "/api/gripper", {"action": "open"},
+        ask="Open the gripper? Only the jaws move; the arm holds its pose.",
+        hint="jaws apart, arm keeps its pose (drop a tool in)"),
+    Cmd("gripper_close", ["close gripper", "close the gripper", "close the jaws", "close jaws",
+                          "shut the jaws", "shut the gripper", "close the claw",
+                          "close the claws", "gripper closed", "jaws closed",
+                          "clamp it", "grip it"],
+        "motion", "POST", "/api/gripper", {"action": "close"},
+        ask="Close the gripper? The jaws drive together and squeeze whatever is between them.",
+        hint="jaws together, arm keeps its pose (grip the tool)"),
     Cmd("release", ["release", "release torque", "go limp", "let it drop", "drop the arm",
                     "relax the arm", "release the arm", "turn off torque", "let go"],
         "motion", "POST", "/api/release",
@@ -598,9 +613,53 @@ def pose_guard(dash: str, speaker: Speaker, override: bool) -> bool:
     return True
 
 
+def speak_gripper_result(job: dict, action: str, speaker: Speaker) -> None:
+    """Say what the jaws really did.
+
+    The aperture line in the job log is the only way to tell "closed on the tool"
+    from "closed on nothing" — the job returns rc 0 either way, so without this
+    you would be told the grip worked when the jaws met in mid air.
+    """
+    tail = job.get("tail") or []
+    rc = job.get("rc")
+    if rc is None:
+        # watch_job returns the job as soon as it stops running, so a missing rc
+        # means we gave up waiting (job_timeout) — do not claim success.
+        speaker.say("I lost track of the gripper job. Say next arm status to check.")
+        return
+    ap = None
+    for line in tail:
+        mm = re.match(r"\s*gripper: \d+ -> (\d+)", line)
+        if mm:
+            ap = mm.group(1)
+            break
+    where = f" at {ap}" if ap else ""
+    grabbed = any("closed on something" in ln for ln in tail)
+    jammed = any("BLOCKED opening" in ln for ln in tail)
+    if action == "open":
+        if jammed or rc != 0:
+            speaker.say(f"The jaws are stuck{where} and would not open. "
+                        "Something is caught in them — check the gripper.")
+        else:
+            speaker.say(f"Jaws open{where}. The arm is still in its pose.")
+        return
+    if rc != 0:
+        speaker.say(f"The gripper stopped with code {rc}{where}. Check the history panel.")
+    elif grabbed:
+        speaker.say(f"Closed on something{where}. It is gripping it.")
+    else:
+        # No stall marker means the jaws stopped close to the 2780 goal — that is
+        # what EMPTY jaws do, and it is also what a THIN tool (a hemostat handle)
+        # does at the same aperture, so do not guess: say where they stopped.
+        speaker.say(f"Jaws closed{where}. If the tool is between them, it is holding it.")
+
+
 def watch_job(job_name: str, dash: str, speaker: Speaker, listener: Listener,
-              timeout: float) -> None:
-    """Poll the job, keep the mic open, honour 'stop' while the arm is moving."""
+              timeout: float, quiet: bool = False) -> dict | None:
+    """Poll the job, keep the mic open, honour 'stop' while the arm is moving.
+
+    Returns the finished job dict (name/rc/tail) so the caller can say something
+    more useful than "finished", or None when the wait timed out."""
     t0 = time.time()
     last_note = 0.0
     while time.time() - t0 < timeout:
@@ -610,11 +669,13 @@ def watch_job(job_name: str, dash: str, speaker: Speaker, listener: Listener,
         job = st.get("job") or {}
         if not job.get("running"):
             rc = job.get("rc")
+            if quiet:
+                return job
             if rc in (0, None):
                 speaker.say(f"{job_name} finished.")
             else:
                 speaker.say(f"{job_name} ended with code {rc}. Check the history panel.")
-            return
+            return job
         heard = listener.read_utterance(timeout=0.4)
         if heard:
             log(f"hear (while running): {heard!r}")
@@ -701,6 +762,15 @@ def dispatch(m: Match, dash: str, speaker: Speaker, listener: Listener | None,
         speaker.say("Running the policy. Say stop to abort.")
     elif m.name == "release":
         speaker.say("Releasing torque. Catch the arm.")
+    elif m.name in ("gripper_open", "gripper_close"):
+        action = "open" if m.name == "gripper_open" else "close"
+        speaker.say("Opening the jaws. The arm stays where it is." if action == "open"
+                    else "Closing the jaws. The arm holds its pose.")
+        if listener is not None:
+            job = watch_job("gripper", dash, speaker, listener, timeout, quiet=True)
+            if job is not None:
+                speak_gripper_result(job, action, speaker)
+        return
     if listener is not None:
         watch_job(m.name, dash, speaker, listener, timeout)
 
@@ -722,8 +792,8 @@ def print_commands() -> None:
           "'next arm'), then a command:\n")
     for c in COMMANDS:
         gate = "  [asks first]" if c.kind == "motion" else ""
-        print(f"  {c.name:11} {c.hint}{gate}")
-        print("              " + " | ".join(f"next arm {k}" for k in c.keys))
+        print(f"  {c.name:14} {c.hint}{gate}")
+        print("               " + " | ".join(f"next arm {k}" for k in c.keys))
     print("\n  stop         cancel the running job and stop teleop  [notice: this one "
           "works as a bare word too]\n    say: next arm stop | stop | abort | emergency stop")
 
