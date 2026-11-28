@@ -38,6 +38,10 @@ from .config_nexarm_follower import NexArmFollowerConfig
 
 logger = logging.getLogger(__name__)
 
+# Max ticks a joint may move in one command. At 30 Hz this is still fast, but
+# the first teleop/rollout goal cannot jump the base half a turn into the laptop.
+MAX_STEP_TICKS = 80
+
 
 class NexArmFollower(Robot):
     """
@@ -57,6 +61,7 @@ class NexArmFollower(Robot):
         self.config = config
         self.bus = NexArmMotorsBus(port=config.port, baudrate=config.baudrate)
         self.cameras = make_cameras_from_configs(config.cameras)
+        self._last_goal: list[int] | None = None
 
     @property
     def _motors_ft(self) -> dict[str, type]:
@@ -94,8 +99,12 @@ class NexArmFollower(Robot):
         elif self.calibration_fpath.is_file() and not self.calibration:
             self._load_calibration()
 
-        for cam in self.cameras.values():
-            cam.connect()
+        # Wrist first at 320x240: two 640x480 kit cams on this USB stack drop the second open.
+        cam_order = [k for k in ("wrist", "front") if k in self.cameras]
+        cam_order += [k for k in self.cameras if k not in cam_order]
+        for cam_key in cam_order:
+            self.cameras[cam_key].connect()
+            logger.info("camera %s connected", cam_key)
 
         self.configure()
         logger.info(f"{self} connected.")
@@ -168,7 +177,10 @@ class NexArmFollower(Robot):
 
         for cam_key, cam in self.cameras.items():
             start = time.perf_counter()
-            obs_dict[cam_key] = cam.read_latest()
+            try:
+                obs_dict[cam_key] = cam.read_latest()
+            except Exception as exc:
+                logger.warning("camera %s read failed: %s: %s", cam_key, type(exc).__name__, exc)
             dt_ms = (time.perf_counter() - start) * 1e3
             logger.debug(f"{self} read {cam_key}: {dt_ms:.1f}ms")
 
@@ -184,34 +196,51 @@ class NexArmFollower(Robot):
         Returns:
             RobotAction: The action sent to the motors.
         """
+        if self._last_goal is None:
+            try:
+                self._last_goal = list(self.bus.read_positions())
+            except Exception:
+                logger.warning("Could not read follower pose; sending the goal unscaled")
+                self._last_goal = None
+
         goal = []
-        for name in JOINT_NAMES:
+        for i, name in enumerate(JOINT_NAMES):
             val = float(action[f"{name}.pos"])
             clamped = max(POSITION_MIN, min(POSITION_MAX, int(round(val))))
+            if self._last_goal is not None:
+                delta = clamped - self._last_goal[i]
+                if delta > MAX_STEP_TICKS:
+                    clamped = self._last_goal[i] + MAX_STEP_TICKS
+                elif delta < -MAX_STEP_TICKS:
+                    clamped = self._last_goal[i] - MAX_STEP_TICKS
             goal.append(clamped)
         self.bus.write_positions(goal)
+        self._last_goal = goal
         return {f"{name}.pos": float(goal[i]) for i, name in enumerate(JOINT_NAMES)}
 
     @check_if_not_connected
     def disconnect(self) -> None:
+        # Hold the last commanded / last sanitized pose. Do not read_positions()
+        # here: COM6 often returns 0/4095/544 rails until the next CMD 68, and
+        # writing that is a base slam into the operator (seen on Ctrl+C).
+        hold = self._last_goal or getattr(self, "_prev_positions", None)
+        if hold is not None:
+            with contextlib.suppress(Exception):
+                self.bus.write_positions(hold)
+                time.sleep(0.05)
+
         for cam in self.cameras.values():
             with contextlib.suppress(Exception):
                 cam.disconnect()
 
         if self.config.disable_torque_on_disconnect:
-            with contextlib.suppress(Exception):
-                # Hold current position briefly before killing torque.
-                # Without this the servos lose power mid-air and drop.
-                try:
-                    positions = self.bus.read_positions()
-                    self.bus.write_positions(positions)
-                    time.sleep(0.4)
-                except Exception:
-                    pass
-                self.bus.set_torque(False)
+            # One-shot torque-off then serial-close re-locks the arm, often at a
+            # firmware default pose — another slam. Leave torque on at `hold`.
+            logger.warning(
+                "disable_torque_on_disconnect is set; skipping it so Ctrl+C "
+                "does not spin the base. Unplug 12 V to go limp."
+            )
 
-        with contextlib.suppress(Exception):
-            self.bus.exit_lerobot_mode()
-
+        # Do not exit_lerobot_mode — firmware can jump to a stored home.
         self.bus.disconnect()
         logger.info(f"{self} disconnected.")

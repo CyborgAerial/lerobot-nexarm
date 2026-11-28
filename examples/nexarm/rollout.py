@@ -33,14 +33,15 @@ def parse_args():
     parser.add_argument("--follower-port", required=True)
     parser.add_argument("--policy-path", required=True, help="Local checkpoint dir or HF Hub repo id")
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--front-cam", type=int, default=0)
-    parser.add_argument("--wrist-cam", type=int, default=1)
+    parser.add_argument("--front-cam", type=int, default=1)
+    parser.add_argument("--wrist-cam", type=int, default=0)
     parser.add_argument(
         "--strategy", default="sentry",
         choices=["base", "sentry", "highlight", "dagger"],
         help="Rollout strategy (default: sentry)"
     )
     parser.add_argument("--repo-id", default=None, help="Optional: save rollout dataset (e.g. YOUR_HF_USERNAME/eval_nexarm)")
+    parser.add_argument("--duration", type=float, default=30.0, help="Seconds to run, then stop (0 = until Ctrl+C)")
     return parser.parse_args()
 
 
@@ -48,8 +49,8 @@ def main():
     args = parse_args()
 
     cameras_json = (
-        f'{{"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps}}},'
-        f'"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":640,"height":480,"fps":{args.fps}}}}}'
+        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"backend":700,"rotation":180}},'
+        f'"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps},"backend":700}}}}'
     )
 
     cmd = [
@@ -60,6 +61,10 @@ def main():
         f"--robot.port={args.follower_port}",
         f"--robot.cameras={cameras_json}",
         "--display_data=true",
+        f"--duration={args.duration}",
+        # The startup pose read can be a 0/4095 rail on this follower; driving
+        # back to it at shutdown would slam the arm. Hold the final pose instead.
+        "--return_to_initial_position=false",
     ]
 
     if args.repo_id:

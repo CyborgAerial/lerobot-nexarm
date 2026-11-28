@@ -83,11 +83,40 @@ def load_training_batch_size(checkpoint_dir: Path) -> int | None:
 
 
 def update_last_checkpoint(checkpoint_dir: Path) -> Path:
+    """Point ``checkpoints/last`` at this step.
+
+    Windows without Developer Mode cannot create directory symlinks
+    (WinError 1314). Fall back to a directory junction, which does not
+    need that privilege.
+    """
+    import os
+    import shutil
+    import subprocess
+
     last_checkpoint_dir = checkpoint_dir.parent / LAST_CHECKPOINT_LINK
-    if last_checkpoint_dir.is_symlink():
-        last_checkpoint_dir.unlink()
+    # Junctions look like directories (`is_dir()` True, `is_symlink()` often False).
+    # `unlink()` / `rmdir` removes the link. `rmtree` would follow it or raise.
+    if last_checkpoint_dir.exists() or last_checkpoint_dir.is_symlink():
+        try:
+            last_checkpoint_dir.unlink()
+        except OSError:
+            try:
+                last_checkpoint_dir.rmdir()
+            except OSError:
+                if last_checkpoint_dir.is_dir() and not os.path.islink(last_checkpoint_dir):
+                    shutil.rmtree(last_checkpoint_dir)
+
     relative_target = checkpoint_dir.relative_to(checkpoint_dir.parent)
-    last_checkpoint_dir.symlink_to(relative_target)
+    try:
+        last_checkpoint_dir.symlink_to(relative_target, target_is_directory=True)
+        return last_checkpoint_dir
+    except OSError:
+        if os.name != "nt":
+            raise
+        subprocess.check_call(
+            ["cmd", "/c", "mklink", "/J", str(last_checkpoint_dir), str(checkpoint_dir)],
+        )
+        return last_checkpoint_dir
 
 
 def save_checkpoint(

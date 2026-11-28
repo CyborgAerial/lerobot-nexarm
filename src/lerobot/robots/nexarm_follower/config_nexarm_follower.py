@@ -28,7 +28,9 @@ class NexArmFollowerConfig(RobotConfig):
     # Serial baud rate — NexArm uses 1 Mbps
     baudrate: int = 1_000_000
 
-    disable_torque_on_disconnect: bool = True
+    # False: Ctrl+C must leave torque on at the last goal. True used to
+    # read_positions()+write then torque-off; a rail read slammed the base.
+    disable_torque_on_disconnect: bool = False
 
     # Motion parameters sent via CMD 56 after connect.
     # acc: 0–254. 0 = max (no ramp), higher = softer ramp.

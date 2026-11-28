@@ -176,3 +176,7 @@ outputs/
 *.urdf
 *.xml
 *.part
+models/
+web/caps/
+web/jobs/
+web/voice.log

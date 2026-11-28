@@ -45,8 +45,8 @@ def parse_args():
     parser.add_argument("--episode-time", type=int, default=10, help="Seconds per episode")
     parser.add_argument("--reset-time", type=int, default=10, help="Seconds to reset between episodes")
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--front-cam", type=int, default=0)
-    parser.add_argument("--wrist-cam", type=int, default=1)
+    parser.add_argument("--front-cam", type=int, default=1)
+    parser.add_argument("--wrist-cam", type=int, default=0)
     parser.add_argument("--push-to-hub", action="store_true")
     return parser.parse_args()
 
@@ -55,8 +55,8 @@ def main():
     args = parse_args()
 
     cameras_json = (
-        f'{{"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps}}},'
-        f'"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":640,"height":480,"fps":{args.fps}}}}}'
+        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"backend":700,"rotation":180}},'
+        f'"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps},"backend":700}}}}'
     )
 
     cmd = [
@@ -72,10 +72,12 @@ def main():
         f"--dataset.episode_time_s={args.episode_time}",
         f"--dataset.reset_time_s={args.reset_time}",
         "--display_data=true",
+        "--dataset.push_to_hub=false",
     ]
 
     if args.push_to_hub:
-        cmd.append("--dataset.push_to_hub=true")
+        # Replace the default false; Hub login is required.
+        cmd[-1] = "--dataset.push_to_hub=true"
 
     subprocess.run(cmd, check=True)
 

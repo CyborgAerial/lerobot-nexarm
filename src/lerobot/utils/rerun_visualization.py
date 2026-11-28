@@ -171,7 +171,7 @@ def log_rerun_data(
                         )
                     else:
                         img_entity = rr.Image(arr).compress() if compress_images else rr.Image(arr)
-                    rr.log(key, entity=img_entity, static=True)
+                    rr.log(key, entity=img_entity)
                     image_paths.add(key)
 
     if action:

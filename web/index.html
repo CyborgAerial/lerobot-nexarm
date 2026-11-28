@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NexArm Dashboard</title>
+<style>
+:root{
+  --bg:#0d0f14; --panel:#161a22; --panel2:#1d222c; --line:#2a3140;
+  --txt:#e6eaf2; --mut:#8b94a5; --acc:#5b8cff; --ok:#2ecc71; --warn:#f5a623;
+  --bad:#ff5260; --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:1180px;margin:0 auto;padding:20px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+header h1{font-size:20px;font-weight:650;letter-spacing:.3px}
+header h1 span{color:var(--acc)}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut)}
+.badge .dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.badge.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.badge.on{color:var(--ok);border-color:var(--ok)}
+.badge.busy .dot{background:var(--warn);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.badge.err .dot{background:var(--bad)}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);margin-bottom:12px;font-weight:600}
+/* status */
+.rowmeta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.st{flex:1;min-width:120px;background:var(--panel2);border-radius:8px;padding:8px;font-size:12px}
+.st .k{color:var(--mut);font-size:11px}
+.st .v{font-family:var(--mono);color:var(--txt);margin-top:2px}
+.pose{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.joint{background:var(--panel2);border-radius:8px;padding:8px;position:relative;overflow:hidden}
+.joint .nm{font-size:11px;color:var(--mut);margin-bottom:4px}
+.joint .val{font-family:var(--mono);font-size:15px}
+.bar{position:absolute;left:0;bottom:0;height:3px;background:var(--acc);opacity:.5}
+/* library */
+.mov{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.mcard{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;transition:transform .1s,border-color .1s}
+.mcard:hover{border-color:var(--acc);transform:translateY(-1px)}
+.mcard h3{font-size:14px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mcard p{font-size:12px;color:var(--mut);margin:5px 0 10px;line-height:1.4}
+.mcard button{background:var(--acc);color:#fff;border:none;border-radius:7px;padding:7px 12px;font-size:12px;cursor:pointer;font-weight:600}
+.mcard button:hover{filter:brightness(1.1)}
+.mcard button:disabled{background:var(--line);color:var(--mut);cursor:not-allowed}
+/* teleop */
+.telop{display:flex;align-items:center;justify-content:space-between;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.telop .tt{font-size:15px;font-weight:600}
+.telop .tsub{font-size:12px;color:var(--mut);margin-top:2px}
+.switch{position:relative;width:56px;height:30px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;cursor:pointer;inset:0;background:var(--line);border-radius:999px;transition:.25s}
+.slider:before{content:"";position:absolute;height:22px;width:22px;left:4px;top:4px;background:#fff;border-radius:50%;transition:.25s}
+input:checked+.slider{background:var(--ok)}
+input:checked+.slider:before{transform:translateX(26px)}
+input:disabled+.slider{opacity:.4}
+/* buttons */
+.bigstop{width:100%;background:var(--bad);color:#fff;border:none;border-radius:10px;padding:16px;font-size:16px;font-weight:700;cursor:pointer;margin-top:10px}
+.bigstop:hover{filter:brightness(1.08)}
+.seg{display:flex;gap:8px;margin-top:10px}
+.seg button{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px;font-size:12px;cursor:pointer}
+.seg button:hover{border-color:var(--acc)}
+/* motion progress */
+.job{background:var(--panel2);border:1px solid var(--warn);border-radius:10px;padding:12px;display:none}
+.job.show{display:block}
+.job .stat{display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px}
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--warn);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.logtail{font-family:var(--mono);font-size:11px;background:#0a0c10;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap;margin-top:10px}
+/* cams */
+.cams{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.cams .imgwrap{position:relative;background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.cams img{width:100%;display:block;aspect-ratio:4/3;object-fit:cover;background:#000}
+.cams .lbl{position:absolute;top:6px;left:6px;font-size:11px;background:rgba(0,0,0,.6);padding:3px 8px;border-radius:6px;color:var(--txt)}
+.capsrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.capsrow img{width:100%;border-radius:8px;border:1px solid var(--line);aspect-ratio:1;object-fit:cover;background:#000}
+/* history */
+.hist{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.hitem{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel2)}
+.hitem .hrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hitem .hnm{font-weight:600;font-size:13px}
+.hitem .hmeta{font-size:11px;color:var(--mut);font-family:var(--mono)}
+.hitem .hlog{font-family:var(--mono);font-size:10px;color:var(--mut);background:#0a0c10;border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px;white-space:pre-wrap;max-height:120px;overflow:auto;display:none}
+.hitem .hlog.open{display:block}
+.hitem button{background:none;border:1px solid var(--line);color:var(--mut);border-radius:5px;padding:2px 8px;cursor:pointer;font-size:11px}
+.hitem .rc0{color:var(--ok)}
+.hitem .rcN{color:var(--bad)}
+.foot{color:var(--mut);font-size:11px;text-align:center;margin-top:22px;line-height:1.6}
+kbd{background:var(--panel2);border:1px solid var(--line);padding:0 5px;border-radius:5px;font-family:var(--mono);font-size:11px}
+.error{color:var(--bad);font-size:12px;margin-top:8px;display:none}
+.error.show{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>NexArm <span>Dashboard</span></h1>
+    <span class="badge" id="connBadge"><span class="dot"></span><span id="connTxt">connecting…</span></span>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: status -->
+    <div>
+      <div class="panel">
+        <h2>System</h2>
+        <div class="rowmeta">
+          <div class="st"><div class="k">Follower</div><div class="v" id="follPort">—</div></div>
+          <div class="st"><div class="k">Leader</div><div class="v" id="leadPort">—</div></div>
+          <div class="st"><div class="k">Front cam</div><div class="v" id="camFront">—</div></div>
+          <div class="st"><div class="k">Wrist cam</div><div class="v" id="camWrist">—</div></div>
+        </div>
+        <h2>Joint pose (follower)</h2>
+        <div class="pose" id="pose"></div>
+
+        <div class="job" id="job">
+          <div class="stat"><span class="spin"></span><span id="jobName">running…</span><button onclick="cancel()" style="background:none;border:1px solid var(--line);color:var(--mut);border-radius:5px;padding:2px 8px;cursor:pointer;font-size:11px">cancel</button></div>
+          <div class="logtail" id="logTail"></div>
+        </div>
+
+        <div class="error" id="err"></div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <h2>Teleop</h2>
+        <div class="telop">
+          <div><div class="tt">Remote leader→follower</div><div class="tsub">Drive the follower from the leader arm</div></div>
+          <label class="switch"><input type="checkbox" id="telopSw" onchange="toggleTeleop(this.checked)"><span class="slider"></span></label>
+        </div>
+        <button class="bigstop" onclick="armStop()">⬛ Emergency HOLD</button>
+        <div class="seg">
+          <button onclick="doSnapshot()">📷 Snapshot</button>
+          <button onclick="dryrun()">🔍 Dryrun</button>
+          <button onclick="refresh()">↻ Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: movement library + cams -->
+    <div>
+      <div class="panel">
+        <h2>Movement library</h2>
+        <div class="mov" id="movList"></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Live camera (latest capture)</h2>
+        <div class="cams">
+          <div class="imgwrap"><span class="lbl">front</span><img id="camFrontImg" src=""></div>
+          <div class="imgwrap"><span class="lbl">wrist</span><img id="camWristImg" src=""></div>
+        </div>
+        <div class="capsrow" id="capsRow"></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <h2>Run history (persisted logs)</h2>
+        <div class="hist" id="histList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    Drives the Hiwonder NexArm through the <kbd>nexarm</kbd> LeRobot fork. Only one arm command runs at a time (serial lock).<br>
+    HOLD keeps the current pose without writing a goal — a startup rail read (0/4095/544) never slams the base.
+    Completed job logs persist on disk in <kbd>web/jobs/</kbd> and survive restarts.
+  </div>
+</div>
+
+<script>
+const API='/api/';
+let pollTimer=null;
+
+function setErr(msg){const e=document.getElementById('err');e.textContent=msg||'';e.classList.toggle('show',!!msg)}
+function badge(txt,cls){const b=document.getElementById('connBadge');b.className='badge'+(cls?' '+cls:'');document.getElementById('connTxt').textContent=txt}
+
+async function refresh(){
+  try{
+    const r=await fetch(API+'status');const d=await r.json();
+    document.getElementById('follPort').textContent=d.follower;
+    document.getElementById('leadPort').textContent=d.leader;
+    document.getElementById('camFront').textContent=d.cams.front;
+    document.getElementById('camWrist').textContent=d.cams.wrist;
+    renderJob(d.job); renderMovements(d.movements);
+    if(d.recent_caps&&d.recent_caps.length)renderCaps(d.recent_caps);
+    loadHistory();
+    badge('connected','on');
+    if(!d.job||!d.job.running)readPose();
+  }catch(e){badge('offline','err');setErr('Cannot reach backend: '+e)}
+}
+
+async function readPose(){
+  try{
+    const r=await fetch(API+'pose',{method:'POST'}).then(x=>x.json());
+    if(!r.ok||!r.pose)return;
+    const names=['pan','lift','elbow','wflex','wroll','grip'];
+    const fullNames=['shoulder_pan','shoulder_lift','elbow_flex','wrist_flex','wrist_roll','gripper'];
+    const el=document.getElementById('pose');
+    el.innerHTML=names.map((j,i)=>`<div class="joint"><div class="nm">${j}</div><div class="val">${r.pose[fullNames[i]]}</div></div>`).join('');
+  }catch(e){/* arm busy or offline; leave existing */}
+}
+
+function renderJob(job){
+  const box=document.getElementById('job');
+  if(!job||!job.running){box.classList.remove('show');return}
+  box.classList.add('show');
+  document.getElementById('jobName').textContent=(job.name||'job')+(job.id?' · #'+job.id:'');
+  const tail=document.getElementById('logTail');
+  if(job.tail&&job.tail.length)tail.textContent=job.tail.slice(-30).join('\n');
+  tail.scrollTop=tail.scrollHeight;
+}
+
+const KIND_LABEL={rollout:'Run',dryrun:'Preview',hold:'Hold now',snapshot:'Capture',release:'Release',goto:'Go to pose'};
+function renderMovements(movs){
+  const el=document.getElementById('movList');if(!movs)return;
+  el.innerHTML=movs.map(m=>`
+    <div class="mcard">
+      <h3>${m.name} <span style="font-size:11px;color:var(--mut)">${m.kind}</span></h3>
+      <p>${m.desc}</p>
+      <button onclick="launch('${m.kind}',${m.pose?`{pose:'${m.pose}'}`:'{}'})">${KIND_LABEL[m.kind]||'Run'}</button>
+    </div>`).join('');
+  // teleop handled separately by its own toggle
+}
+
+function renderCaps(names){
+  const row=document.getElementById('capsRow');
+  const imgs=names.slice(-6).reverse().filter(n=>n.indexOf('wrist')<0).map(n=>`<img src="${API}cap/${n}" title="${n}">`);
+  if(imgs.length)row.innerHTML=imgs.join('');
+}
+
+async function loadHistory(){
+  try{
+    const r=await fetch(API+'history').then(x=>x.json());
+    const el=document.getElementById('histList');
+    if(!r.history||!r.history.length){el.innerHTML='<div class="hmeta">no completed runs yet</div>';return}
+    el.innerHTML=r.history.map(h=>`
+      <div class="hitem" data-id="${h.id}">
+        <div class="hrow">
+          <span class="hnm">${h.name||'job'}</span>
+          <span class="hmeta">rc <span class="${h.rc===0?'rc0':'rcN'}">${h.rc}</span> · ${h.dur_s}s · ${new Date(h.started*1000).toLocaleTimeString()}</span>
+        </div>
+        <div class="hrow" style="margin-top:4px">
+          <span class="hmeta" style="font-size:10px">#${h.id}</span>
+          <button onclick="toggleHistLog('${h.id}')">${h.tail?'toggle log':'no log'}</button>
+        </div>
+        <div class="hlog" id="log_${h.id}">${(h.tail||[]).map(x=>x.replace(/</g,'&lt;')).join('\n')}</div>
+      </div>`).join('');
+  }catch(e){/* ignore */}}
+function toggleHistLog(id){
+  const box=document.getElementById('log_'+id);
+  if(box)box.classList.toggle('open');
+}
+
+async function toggleTeleop(on){
+  setErr('');
+  try{
+    const r=await fetch(API+'teleop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})}).then(x=>x.json());
+    if(!r.ok)setErr(r.error||'arm busy');
+    if(on)startPoll(); else stopPoll();
+  }catch(e){setErr(String(e));document.getElementById('telopSw').checked=false}
+}
+
+async function launch(kind,payload){
+  setErr('');
+  let endpoint;
+  if(kind==='hold')endpoint='hold';
+  else if(kind==='rollout')endpoint='rollout';
+  else if(kind==='dryrun')endpoint='dryrun';
+  else if(kind==='snapshot')endpoint='snapshot';
+  else if(kind==='release')endpoint='release';
+  else if(kind==='goto')endpoint='goto';
+  else return;
+  const r=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})}).then(x=>x.json());
+  if(!r.ok)setErr(r.error||'error');
+  else if(endpoint==='hold')setErr(r.message||'');
+  else startPoll();
+}
+
+function armStop(){fetch(API+'hold',{method:'POST'});setErr('HOLD: kept current pose (no goal written)')}
+function cancel(){fetch(API+'cancel',{method:'POST'});setErr('cancelled')}
+
+function startPoll(){stopPoll();pollTimer=setInterval(refresh,1500);setTimeout(stopPoll,150000)}
+function stopPoll(){if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
+
+let refreshTimer;
+function init(){refresh();refreshTimer=setInterval(refresh,8000)}
+init();
+</script>
+</body>
+</html>

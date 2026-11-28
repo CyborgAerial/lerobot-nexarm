@@ -102,11 +102,24 @@ def parse_frame(data: bytes) -> tuple[int, int, bytes] | None:
     return (device_id, cmd, bytes(args))
 
 
+# Extra ticks after official ID2/ID6 mapping. Measured at a visually matched
+# upright pose (follower − official_map(leader)). Do not use +1024 on ID3.
+# Pan −2048 was from an earlier pose (follower ~496 / leader ~2544). At the
+# current matched upright pose pan residual is only ~73 ticks — that offset
+# mapped the goal to 0 and would slam the base. Elbow/roll still apply.
+HORN_OFFSET = {
+    2: -858,  # ID3 elbow_flex -858
+    3: 100,  # ID4 wrist_flex +100
+    4: 1070,  # ID5 wrist_roll +1070
+}
+
+
 def map_leader_to_follower(leader_pos: list[int | float]) -> list[int]:
     """Map leader (master) raw positions to follower (slave) positions.
 
     ID2 (shoulder_lift): mirrored → 4096 - pos
     ID6 (gripper): remapped → 2833 + (pos - 2048) * 4, clamped to [1195, 2833]
+    ID3/ID5: measured horn residual on this pair (not in upstream Hiwonder map)
     """
     result = []
     for idx, pos in enumerate(leader_pos):
@@ -116,6 +129,7 @@ def map_leader_to_follower(leader_pos: list[int | float]) -> list[int]:
         elif idx == 5:
             p = 2833 + (p - 2048) * 4
             p = max(1195, min(2833, p))
+        p += HORN_OFFSET.get(idx, 0)
         result.append(max(POSITION_MIN, min(POSITION_MAX, p)))
     return result
 
@@ -215,7 +229,7 @@ class NexArmMotorsBus:
                 del buf[:2]
         return None
 
-    def read_positions(self, retries: int = 3) -> list[int]:
+    def read_positions(self, retries: int = 10) -> list[int]:
         """Read 6 servo positions via CMD 96.
 
         Retries on timeout to handle firmware debug prints that corrupt the stream.
@@ -226,12 +240,20 @@ class NexArmMotorsBus:
             if result is not None:
                 cmd, args = result
                 if len(args) >= JOINT_COUNT * 2:
+                    n = len(args) // 2
+                    # Follower replies can carry extra shorts; joints are the last six.
                     return [
-                        max(POSITION_MIN, min(POSITION_MAX, struct.unpack_from("<h", args, i * 2)[0]))
+                        max(
+                            POSITION_MIN,
+                            min(
+                                POSITION_MAX,
+                                struct.unpack_from("<h", args, (n - JOINT_COUNT + i) * 2)[0],
+                            ),
+                        )
                         for i in range(JOINT_COUNT)
                     ]
             if attempt < retries - 1:
-                time.sleep(0.005)
+                time.sleep(0.02)
         raise TimeoutError("No position reply from NexArm")
 
     def write_positions(self, positions: list[int]) -> None:
