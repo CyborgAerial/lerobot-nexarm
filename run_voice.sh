@@ -8,6 +8,12 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
 
 find_python() {
+  # 1) a venv for this clone (no conda needed), then a shared one, then an active one
+  for cand in "$PWD/.venv/bin/python" "$HOME/venvs/nexarm/bin/python" \
+              "${VIRTUAL_ENV:-/nonexistent}/bin/python"; do
+    [ -x "$cand" ] && { printf '%s' "$cand"; return 0; }
+  done
+  # 2) a conda env named nexarm
   for cand in "${CONDA_ROOT:-$HOME/miniconda3}/envs/nexarm/bin/python" \
               "$HOME/anaconda3/envs/nexarm/bin/python" \
               "$HOME/miniforge3/envs/nexarm/bin/python"; do
@@ -22,8 +28,10 @@ find_python() {
 
 PY="$(find_python || true)"
 if [ -z "${PY:-}" ]; then
-  echo "No nexarm env python found." >&2
-  echo "Set CONDA_ROOT, or create it: conda create -n nexarm python=3.12  (see hermes/SETUP-UBUNTU.md)" >&2
+  echo "No nexarm python found. Create one of:" >&2
+  echo "  python3 -m venv .venv && .venv/bin/pip install -e \".[nexarm,training]\"   # no conda needed" >&2
+  echo "  conda create -n nexarm python=3.12                        # set CONDA_ROOT if not ~/miniconda3" >&2
+  echo "Details: hermes/SETUP-UBUNTU.md" >&2
   exit 1
 fi
 exec "$PY" web/voice.py "$@"

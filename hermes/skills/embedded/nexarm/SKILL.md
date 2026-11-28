@@ -215,7 +215,7 @@ Every Windows-only piece picks its Linux answer at runtime — no code edits on 
 |---|---|
 | `backend=Cv2Backends.DSHOW` on each camera config | `default_capture_backend()` (`lerobot.cameras.configs`) → DSHOW on Windows, **V4L2** on Linux; used by teleoperate/record/rollout/dryrun/`cam_snapshot`/`camera_snapshot` |
 | TTS via PowerShell + SAPI child | `web/voice.py` tries `espeak-ng`, then `espeak`, then `spd-say -w`, then console-only. `sudo apt install espeak-ng`; `--voice en-gb`, `--rate` maps onto espeak speed |
-| `run_*.bat` + `%~dp0` + `%USERPROFILE%\miniconda3` | `run_dashboard.sh`, `run_voice.sh`, `push_snapshot.sh`, `hermes/sync-skill.sh`; env found via `CONDA_ROOT` (default `~/miniconda3`) |
+| `run_*.bat` + `%~dp0` + `%USERPROFILE%\miniconda3` | `run_dashboard.sh`, `run_voice.sh`, `push_snapshot.sh`, `hermes/sync-skill.sh`; env found as a clone-local `.venv`, else `~/venvs/nexarm`, else a conda env (`CONDA_ROOT`, default `~/miniconda3`) |
 | `COM6` / `COM7` | `/dev/ttyUSB0` / `/dev/ttyUSB1` — ch341 is in-tree, no driver needed |
 | `mklink /J` for `checkpoints/last` | plain symlinks work; the Developer-Mode workaround is Windows-only |
 | `subprocess.CREATE_NO_WINDOW` | already guarded by `os.name == "nt"` |

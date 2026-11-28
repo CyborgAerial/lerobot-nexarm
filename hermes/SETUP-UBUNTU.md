@@ -40,7 +40,31 @@ No conda? A venv works — `sudo apt install python3.12-venv`, then point the `.
 launchers at it with `CONDA_ROOT=... ./run_dashboard.sh`. They look in `CONDA_ROOT`
 (default `~/miniconda3`), then `~/anaconda3`, `~/miniforge3`, then `conda run -n nexarm`.
 
-`cuda.is_available()` must be True. The pinned torch/torchvision pair is `cu126`.
+`cuda.is_available()` must be True on a GPU box. The pinned torch/torchvision pair is `cu126`.
+
+### No conda? A venv is enough — and on a GPU-less laptop, use CPU wheels
+
+`aspire-01` has no conda, no NVIDIA GPU and 2 cores, so it uses this instead (the
+`.sh` launchers find a clone-local `.venv` first, then `~/venvs/nexarm`, then conda):
+
+    cd ~/lerobot-nexarm
+    python3 -m venv .venv
+    .venv/bin/python -m pip install --upgrade pip setuptools wheel
+    # CPU wheels: ~200 MB instead of ~2.5 GB of CUDA libraries this box cannot use
+    .venv/bin/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    .venv/bin/python -m pip install -e ".[nexarm,training]"
+    .venv/bin/python -m pip install "pyserial>=3.5,<4.0" vosk sounddevice
+    .venv/bin/python -c "import torch, lerobot; print(torch.__version__, torch.cuda.is_available())"
+
+### What a CPU-only box is good for
+
+| Works fine | Marginal / don't bother |
+|---|---|
+| teleop, recording episodes, the dashboard, camera snapshots | training (needs the RTX box — record here, copy the dataset over) |
+| voice control (Vosk small model is built for low-end CPUs) | policy rollout/dryrun: ACT inference on 2 cores runs at a few Hz, not 15 |
+
+Recording here may need a lower `--fps` than 15; raise it only until the
+`Record loop is running slower` warning stops.
 
 ## 4. Devices
 
