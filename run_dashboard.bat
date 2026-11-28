@@ -10,7 +10,7 @@ cd /d "%~dp0"
 set "CONDA_ROOT=%USERPROFILE%\miniconda3"
 if not exist "%CONDA_ROOT%\envs\nexarm\python.exe" (
   echo NexArm conda env not found at "%CONDA_ROOT%\envs\nexarm".
-  echo Edit CONDA_ROOT in this file, or follow hermes\SETUP-NEW-LAPTOP.md.
+  echo Edit CONDA_ROOT in this file, or follow hermes\SETUP-WINDOWS.md (SETUP-UBUNTU.md on Linux).
   pause
   exit /b 1
 )

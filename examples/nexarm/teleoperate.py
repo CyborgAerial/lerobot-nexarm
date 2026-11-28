@@ -24,6 +24,7 @@ import rerun as rr
 import rerun.blueprint as rrb
 
 from lerobot.cameras.opencv import OpenCVCameraConfig
+from lerobot.cameras import default_capture_backend
 from lerobot.cameras.opencv.configuration_opencv import Cv2Backends, Cv2Rotation
 from lerobot.robots.nexarm_follower import NexArmFollower, NexArmFollowerConfig
 from lerobot.teleoperators.nexarm_leader import NexArmLeader, NexArmLeaderConfig
@@ -107,11 +108,12 @@ def main():
             width=320,
             height=240,
             fps=args.fps,
-            backend=Cv2Backends.DSHOW,
+            backend=default_capture_backend(),
             rotation=Cv2Rotation.ROTATE_180,
         ),
         "front": OpenCVCameraConfig(
-            index_or_path=args.front_cam, width=640, height=480, fps=args.fps, backend=Cv2Backends.DSHOW
+                    index_or_path=args.front_cam, width=640, height=480, fps=args.fps,
+                    backend=default_capture_backend()
         ),
     }
 

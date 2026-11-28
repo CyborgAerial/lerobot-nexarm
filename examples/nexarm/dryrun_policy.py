@@ -76,6 +76,7 @@ def main() -> None:
     p.add_argument("--fps", type=int, default=30)
     args = p.parse_args()
 
+    from lerobot.cameras import default_capture_backend
     from lerobot.cameras.opencv import OpenCVCameraConfig
     from lerobot.cameras.opencv.configuration_opencv import Cv2Backends, Cv2Rotation
     from lerobot.motors.nexarm.nexarm import JOINT_NAMES
@@ -84,10 +85,11 @@ def main() -> None:
     cams = {
         "wrist": OpenCVCameraConfig(
             index_or_path=args.wrist_cam, width=320, height=240, fps=args.fps,
-            backend=Cv2Backends.DSHOW, rotation=Cv2Rotation.ROTATE_180,
+            backend=default_capture_backend(), rotation=Cv2Rotation.ROTATE_180,
         ),
         "front": OpenCVCameraConfig(
-            index_or_path=args.front_cam, width=640, height=480, fps=args.fps, backend=Cv2Backends.DSHOW
+            index_or_path=args.front_cam, width=640, height=480, fps=args.fps,
+            backend=default_capture_backend()
         ),
     }
     robot = NexArmFollower(NexArmFollowerConfig(port=args.follower_port, cameras=cams))

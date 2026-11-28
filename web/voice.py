@@ -7,8 +7,9 @@ the backend's serial lock still guarantees one arm command at a time. Voice is
 just another client of the same safe surface the browser UI uses.
 
 Pipeline:  mic -> Vosk (offline, small en-us) -> wake + intent match -> confirm
--> dashboard HTTP -> spoken result.  TTS is Windows SAPI via one long-lived
-PowerShell child (no extra pip installs).
+-> dashboard HTTP -> spoken result.  TTS is the platform's own engine: Windows
+SAPI through a long-lived PowerShell child, or espeak-ng / espeak / spd-say on
+Linux and `say` on macOS (no pip installs either way; `--mute` for console only).
 
 Safety rules kept from the skill / dashboard:
   * every arm-moving command is spoken back and needs a "yes" (use --no-confirm
@@ -36,6 +37,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -90,7 +92,8 @@ def api(method: str, path: str, body: dict | None = None,
 
 
 # --------------------------------------------------------------------------- #
-# speech out (Windows SAPI in one long-lived PowerShell child)                  #
+# speech out: Windows SAPI in one long-lived PowerShell child, or a CLI engine   #
+# (espeak-ng / espeak / spd-say on Linux, `say` on macOS)                        #
 # --------------------------------------------------------------------------- #
 _PS_TTS = r"""
 Add-Type -AssemblyName System.Speech
@@ -109,15 +112,37 @@ while ($true) {{
 
 
 class Speaker:
-    """Speaks a line and blocks until SAPI finished it (keeps the mic honest)."""
+    """Speaks a line and blocks until it finished (keeps the mic honest).
+
+    Windows uses one long-lived PowerShell/SAPI child and waits for its SPOKEN
+    marker. Linux/macOS use a CLI synthesiser, which already blocks until the
+    audio device is done: espeak-ng, then espeak, then spd-say -w, then `say`.
+    With none installed it degrades to console-only instead of failing.
+    """
 
     def __init__(self, voice: str | None = None, rate: int = 1, off: bool = False):
         self.off = off
         self.proc: subprocess.Popen | None = None
         self.q: queue.Queue[str] = queue.Queue()
         self.listener: "Listener | None" = None
+        self.cmd: list[str] | None = None       # non-Windows synthesiser
+        self.mode = "off" if off else "console"
         if off:
             return
+
+        if os.name != "nt":
+            for cand in (["espeak-ng"], ["espeak"], ["spd-say", "-w"], ["say"]):
+                if shutil.which(cand[0]):
+                    self.cmd = cand + ([voice] if voice and cand[0] in ("espeak-ng", "espeak") else [])
+                    if rate != 1 and cand[0] in ("espeak-ng", "espeak"):
+                        self.cmd += ["-s", str(max(80, 175 + 12 * rate))]
+                    self.mode = "cli"
+                    log(f"tts: {cand[0]}{' -> ' + voice if voice else ''}")
+                    return
+            log("tts: no espeak-ng/espeak/spd-say/say found — console only "
+                "(install one: sudo apt install espeak-ng)")
+            return
+
         script = _PS_TTS.format(rate=rate,
                                 voice_line=f"$s.SelectVoice('{voice}')" if voice else "")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -129,6 +154,7 @@ class Speaker:
             threading.Thread(target=self._reader, daemon=True).start()
             if self.q.get(timeout=15) != "READY":
                 raise RuntimeError("tts child did not report READY")
+            self.mode = "sapi"
         except Exception as e:                                  # noqa: BLE001
             log(f"tts: disabled ({e}) — console only")
             self.proc = None
@@ -150,7 +176,16 @@ class Speaker:
         if lis is not None:
             lis.pause()
         try:
-            if self.off or self.proc is None:
+            if self.off:
+                return
+            if self.mode == "cli" and self.cmd:
+                try:
+                    subprocess.run(self.cmd + [text.replace("\n", " ")], timeout=60,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception as e:                          # noqa: BLE001
+                    log(f"tts: {self.cmd[0]} failed ({e})")
+                return
+            if self.proc is None:
                 return
             try:
                 self.proc.stdin.write(text.replace("\n", " ") + "\n")
@@ -767,8 +802,11 @@ def main() -> None:
     ap.add_argument("--dash", default=DEFAULT_DASH, help="dashboard base URL")
     ap.add_argument("--model", default=str(DEFAULT_MODEL), help="vosk model dir")
     ap.add_argument("--mic", type=int, default=None, help="sounddevice input index")
-    ap.add_argument("--voice", default=None, help='SAPI voice, e.g. "Microsoft Zira Desktop"')
-    ap.add_argument("--rate", type=int, default=1, help="SAPI rate -10..10")
+    ap.add_argument("--voice", default=None,
+                    help='Windows: SAPI voice, e.g. "Microsoft Zira Desktop". '
+                         'Linux: espeak voice, e.g. "en-gb" or "en-us+f3"')
+    ap.add_argument("--rate", type=int, default=1,
+                    help="Windows: SAPI rate -10..10. Linux: mapped onto espeak speed")
     ap.add_argument("--mute", action="store_true", help="no TTS, console log only")
     ap.add_argument("--no-wake", action="store_true", help="accept commands without the wake word")
     ap.add_argument("--grammar", action="store_true", help="constrain Vosk to the command phrases")

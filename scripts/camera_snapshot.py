@@ -24,15 +24,22 @@ OUT = Path("outputs/camsnap")
 WARM = 30
 MAX_INDEX = 4  # wrist, webcam, stand, and room for a stray USB cam
 
+# DirectShow is Windows-only; on Linux V4L2 is the backend that works.
+BACKEND = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_V4L2
+
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for i in range(MAX_INDEX):
-        cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)
+        cap = cv2.VideoCapture(i, BACKEND)
         if not cap.isOpened():
             print(f"idx {i}: no cam")
             cap.release()
             continue
+        if os.name != "nt":
+            # V4L2 hands out uncompressed YUYV by default, which eats USB bandwidth;
+            # MJPEG lets two cameras coexist on one bus.
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         for _ in range(WARM):
             cap.read()
         ok, frame = cap.read()

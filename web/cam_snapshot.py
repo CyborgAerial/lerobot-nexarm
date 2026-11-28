@@ -1,7 +1,8 @@
 """Grab one front+wrist still and save to web/caps/. Safe read-only.
 
-Usage: python web/cam_snapshot.py --front-cam 2 --wrist-cam 0
-Base on the warm-up + rotation logic from dryrun_policy.py (DSHOW, wrist rotated 180).
+Usage: python web/cam_snapshot.py --front-cam 1 --wrist-cam 0
+Same warm-up + rotation logic as dryrun_policy.py (wrist rotated 180); the capture
+backend is the platform's (DirectShow on Windows, V4L2 on Linux).
 """
 import argparse
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from lerobot.cameras import default_capture_backend
 from lerobot.cameras.opencv import OpenCVCameraConfig
 from lerobot.cameras.opencv.configuration_opencv import Cv2Backends, Cv2Rotation
 
@@ -40,9 +42,10 @@ def main():
 
     wrist = open_after_warm(OpenCVCameraConfig(
         index_or_path=args.wrist_cam, width=320, height=240, fps=15,
-        backend=Cv2Backends.DSHOW, rotation=Cv2Rotation.ROTATE_180))
+        backend=default_capture_backend(), rotation=Cv2Rotation.ROTATE_180))
     front = open_after_warm(OpenCVCameraConfig(
-        index_or_path=args.front_cam, width=640, height=480, fps=15, backend=Cv2Backends.DSHOW))
+        index_or_path=args.front_cam, width=640, height=480, fps=15,
+        backend=default_capture_backend()))
 
     ts = time.strftime("%Y%m%d_%H%M%S")
     fw = CAPS / f"front_{ts}.jpg"

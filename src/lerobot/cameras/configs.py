@@ -15,6 +15,8 @@
 # limitations under the License.
 
 import abc
+import os
+import sys
 from dataclasses import dataclass
 from enum import Enum
 
@@ -54,6 +56,21 @@ class Cv2Backends(int, Enum):
     @classmethod
     def _missing_(cls, value: object) -> None:
         raise ValueError(f"`backend` is expected to be in {list(cls)}, but {value} is provided.")
+
+
+def default_capture_backend() -> Cv2Backends:
+    """Capture backend this rig's USB cameras need on the current OS.
+
+    Windows: DirectShow (700) — with the OpenCV default (ANY) these two USB cams
+    fail to open on this laptop. Linux: V4L2 (200). Anything else: the OpenCV
+    default. Callers should use this instead of hardcoding DSHOW, which does not
+    exist on Linux.
+    """
+    if os.name == "nt":
+        return Cv2Backends.DSHOW
+    if sys.platform.startswith("linux"):
+        return Cv2Backends.V4L2
+    return Cv2Backends.ANY
 
 
 @dataclass(kw_only=True)

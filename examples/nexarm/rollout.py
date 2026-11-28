@@ -48,9 +48,14 @@ def parse_args():
 def main():
     args = parse_args()
 
+    from lerobot.cameras import default_capture_backend
+
+    # 700 = DirectShow (what these USB cams need on Windows); Linux gets V4L2.
+    backend = int(default_capture_backend())
+
     cameras_json = (
-        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"backend":700,"rotation":180}},'
-        f'"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps},"backend":700}}}}'
+        f'{{"wrist":{{"type":"opencv","index_or_path":{args.wrist_cam},"width":320,"height":240,"fps":{args.fps},"backend":{backend},"rotation":180}},'
+        f'"front":{{"type":"opencv","index_or_path":{args.front_cam},"width":640,"height":480,"fps":{args.fps},"backend":{backend}}}}}'
     )
 
     cmd = [

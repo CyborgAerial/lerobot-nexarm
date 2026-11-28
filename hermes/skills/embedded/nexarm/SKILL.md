@@ -33,7 +33,7 @@ Conda env: `nexarm` (Python 3.12)
 - Do not clone Hugging Face `lerobot` on top of the Hiwonder fork already at `C:\\Users\\bon3z\\lerobot-nexarm`.
 - Evaluate any dataset (including a zip from another machine) **before** `lerobot-train`. LeRobot v3 metadata can be perfect while wrist is a face, the table is empty, and the gripper never moves.
 - Give the user **one Command Prompt line at a time**, and put that pasteable line in the same message — never “then send the next line” without printing it. Do not use Hermes venv, Espressif Python, or WindowsApps `python.exe`.
-- Paths here assume Windows user `bon3z`, Miniconda at `%USERPROFILE%\miniconda3` and the clone at `C:\Users\bon3z\lerobot-nexarm`; on another laptop substitute those. `hermes/SETUP-NEW-LAPTOP.md` in the repo is the bootstrap, and the `.bat` launchers plus `web/server.py` resolve their own paths (pass `--follower-port/--leader-port/--front-cam/--wrist-cam` rather than editing code).
+- Paths here assume Windows user `bon3z`, Miniconda at `%USERPROFILE%\miniconda3` and the clone at `C:\Users\bon3z\lerobot-nexarm`; on another laptop substitute those. `hermes/SETUP-WINDOWS.md` and `hermes/SETUP-UBUNTU.md` in the repo are the per-platform bootstraps, and the launchers plus `web/server.py` resolve their own paths (pass `--follower-port/--leader-port/--front-cam/--wrist-cam` rather than editing code).
 - `pip install -e ".[nexarm]"` does **not** pull `pyserial`. After that extra, always `pip install "pyserial>=3.5,<4.0"` before importing the robot.
 
 ## Windows conda (this PC)
@@ -66,6 +66,18 @@ python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('OK'
 
 If `activate.bat` is missing from PATH in a fresh window, Anaconda Prompt works the same.
 
+## Launchers, flags and portability
+
+The repo's launchers resolve their own paths — prefer them, or the same flags, over editing constants:
+
+- `run_dashboard.bat [--follower-port COMx --leader-port COMy --front-cam N --wrist-cam N]` does `cd /d "%~dp0"`, finds Miniconda at `%USERPROFILE%\miniconda3` (edit `CONDA_ROOT` inside if it lives elsewhere) and runs `envs\nexarm\python.exe web\server.py ... %*`, refusing with a clear message when the env is missing.
+- `run_voice.bat` — same wrapper around `web\voice.py %*`.
+- `push_snapshot.bat` — same wrapper around `push_snapshot.py %*`.
+
+`web/server.py` spawns every job with `sys.executable` (so it can only ever run in the `nexarm` env, and there is no per-user path to edit) and takes its machine settings as `--follower-port/--leader-port/--front-cam/--wrist-cam`, defaulting to the constants at the top of the file. It prints the resolved settings and warns when the policy checkpoint is missing. Pass flags instead of editing constants; those constants are read at import, so a running dashboard keeps serving the old values until it is restarted.
+
+Writing or porting a `.bat`: text echoed inside an `if (...)` / `for (...)` block must not contain `(` or `)` — cmd parses the whole block before evaluating the condition, so a stray paren ends the block early with `. was unexpected at this time.` even when that branch never runs. In Python, `global X` must appear before any use of `X` in the function (`SyntaxError: name 'X' is used prior to global declaration`) — put it at the top of `main()` when argparse defaults read module-level constants.
+
 ## Hardware connect
 
 1. Follower ESP32 USB → hub or laptop.
@@ -93,9 +105,9 @@ OpenCV often lists **three** indexes (wrist, laptop webcam, stand). Run `scripts
 
 ## Resume (this RTX laptop)
 
-Do not train or resume `outputs/train/nexarm_act`. Do not append to an existing dataset folder; every capture is a **new** `--repo-id`. A one-episode practice (`--num-episodes 1`, new id) is reviewed before any 30-episode run. `nexarm_pick2` was first failed as hover on an inverted gripper rule; re-scored, eps 1–29 are consistent grasp → lift → carry → place (ep 0 is a closed-start warm-up, drop it). Practice1–5 were failed for "closed start" on the same wrong rule; their real faults were slow approach, low lift, or ending while still holding.
+Do not train or resume `outputs/train/nexarm_act`. Do not append to an existing dataset folder; every capture is a **new** `--repo-id`. A one-episode practice (`--num-episodes 1`, new id) is reviewed before any 30-episode run.
 
-Status: `outputs/train/nexarm_act_pick2` (pick2 eps 1–29, 100k steps) replays its training data but missed twice on the arm because the rig no longer matched the recordings. `local/nexarm_pick3` (35 eps, `--fps 15`, screwdriver taped spot, one mid-range-elbow home pose) was captured and trained: only **11 of 35** episodes actually lifted the tip clear of the mat (eps 9,10,11,13,14,15,17,19,22,28,33 — the rest performed grasp-and-pivot-in-place with the tip dragged on the mat, the gripes being their low elbow+wfac motion while closed). Trained that 11-episode subset, 40k steps (`--batch_size=8`, ~2 h, ~4.9 steps/s) into `outputs/train/nexarm_act_pick3`; offline replay against its own frames: all-6 mean L1 ~226 ticks / gripper ~528 (looser than pick2's ~122/~388 — expected at 40k on 11 eps; offline whole-chunk L1 overstates the executed t=0 error). **Live rollout verdict: SOLVED.** Dryrun at the posed start showed pose inside the recorded envelope (L1 ~6–20), live front/wrist viewpoints + screwdriver placement matched the recording frames, and the policy's pre-close arm motion was its registered REACH (elbow 964→1568, wflex 2558→2971) — the dryrun's "does not accept this start pose" line is calibrated for pick2's jaws-already-on-handle demos and is a FALSE ALARM for a clear-start pickle where pre-close drift IS the reach. The real rollout (30 s, `--strategy base`) held start, reached onto the handle, closed ~2300, lifted the tip clear and carried — both the reach and lift pick2 lacked. `outputs/train/nexarm_act_pick3` (40k) is the working checkpoint; keep the pick3 rig (taped camera/mat, taped screwdriver spot, mid-range-elbow home, same lighting) to preserve it.
+The working checkpoint is `outputs/train/nexarm_act_pick3` (40k steps, `--batch_size=8`, trained on the 11 clean-lift episodes of `local/nexarm_pick3`): the live rollout reached, closed on the handle, lifted the tip clear and carried. Keep the pick3 rig (taped camera/mat, taped screwdriver spot, mid-range-elbow home, same lighting) or the policy loses its scene. `outputs/train/nexarm_act_pick2` replays its own data but missed on the arm once the rig no longer matched. What each run was, which episodes were culled and why, and the dryrun false-alarm: `references/training-history.md`.
 
 Last-known (re-snapshot cameras if USB was unplugged):
 - Follower `COM6`, leader `COM7` (swap only if follower does not track).
@@ -106,7 +118,7 @@ Last-known (re-snapshot cameras if USB was unplugged):
 ```bat
 C:\Users\bon3z\miniconda3\Scripts\activate.bat nexarm
 cd /d C:\Users\bon3z\lerobot-nexarm
-python examples/nexarm/teleoperate.py --follower-port COM6 --leader-port COM7 --front-cam 2 --wrist-cam 0 --fps 30
+python examples/nexarm/teleoperate.py --follower-port COM6 --leader-port COM7 --front-cam 1 --wrist-cam 0 --fps 30
 ```
 
 Do not start `record.py` from this section. Record only after teleop previews pass, using the record line in the next section and a new `--repo-id`.
@@ -118,7 +130,7 @@ Do not start `record.py` from this section. Record only after teleop previews pa
 Replace COM numbers and camera indexes with the find output.
 
 ```bat
-python examples/nexarm/teleoperate.py --follower-port COM6 --leader-port COM7 --front-cam 2 --wrist-cam 0 --fps 30
+python examples/nexarm/teleoperate.py --follower-port COM6 --leader-port COM7 --front-cam 1 --wrist-cam 0 --fps 30
 ```
 
 Confirm follower tracks, `shoulder_lift` is mirrored, gripper maps, and Rerun shows **front (mat)** = workspace and **wrist (fingers)** = gripper+mat. `nexarm` OpenCV is headless — there are no OpenCV windows. If a preview is a person, stop — that is the laptop webcam. If those views are swapped, fix indexes **before** recording. Prompt should print `front: shape=` and `wrist: shape=`; `camera frames missing: wrist=` means USB dropped the wrist.
@@ -126,7 +138,7 @@ Confirm follower tracks, `shoulder_lift` is mirrored, gripper maps, and Rerun sh
 `examples/nexarm/record.py` must pass `--dataset.push_to_hub=false` (it does now). Without that flag, `lerobot_record` uploads after the local save and 401s on `huggingface.co/api/repos/create` with no Hub token. The traceback is **after** the capture: look under `%USERPROFILE%\.cache\huggingface\lerobot\local\<repo>_<YYYYMMDD>_<HHMMSS>` — `local/nexarm_practice1` is not a folder named exactly that. Do not `huggingface-cli login` just to finish a local record.
 
 ```bat
-python examples/nexarm/record.py --follower-port COM6 --leader-port COM7 --front-cam 2 --wrist-cam 0 --fps 15 --repo-id local/nexarm_pick3 --task "Pick up the screwdriver" --num-episodes 30 --episode-time 15 --reset-time 20
+python examples/nexarm/record.py --follower-port COM6 --leader-port COM7 --front-cam 1 --wrist-cam 0 --fps 15 --repo-id local/nexarm_pick3 --task "Pick up the screwdriver" --num-episodes 30 --episode-time 15 --reset-time 20
 ```
 
 Pass `--fps 15`, not the default 30: this laptop's Python record loop (2 cameras + serial + encode) cannot sustain 30 Hz — it logs `Record loop is running slower (N Hz) than the target FPS` and solves control at ~12 Hz, an unstable aliased loop with a ~2/3 silent frame-drop in every episode. Record at the fps the loop actually sustains (15) so control stays stable and timestamps match real capture; a pick is still smooth at 15 fps. If you see that slower-than-target warning, drop `--fps` until it stops.
@@ -170,18 +182,7 @@ Pipeline: mic (sounddevice) -> Vosk small en-us, fully offline -> wake + fuzzy i
 
 Installed into `nexarm` (keep these out of the torch pin): `vosk 0.3.45`, `sounddevice 0.5.6`, plus the 40 MB model at `models/vosk-model-small-en-us-0.15` (from alphacephei `vosk-model-small-en-us-0.15.zip`). `models/`, `web/caps/`, `web/jobs/`, `web/voice.log` are gitignored.
 
-| Say | Does |
-|---|---|
-| `next arm status` | ports, cameras, current job (GET /api/status) |
-| `next arm pose` | read follower ticks (POST /api/pose) |
-| `next arm snapshot` | front+wrist still into `web/caps/` |
-| `next arm dry run` | policy preview, no arm motion |
-| `next arm hold` | keep pose, no goal written |
-| `next arm teleop on` / `off` | start/stop the teleoperate subprocess |
-| `next arm go home` | stepped move to the recorded pick3 start **[asks first]** |
-| `next arm pick up the screwdriver` | the pick3 ACT rollout **[asks first]** |
-| `next arm release` | torque off (goes limp) **[asks first]** |
-| `next arm stop` | cancel + teleop off — also fires on a bare `stop` / `emergency stop` |
+The phrase table, the measured mishears (`pose` -> `impose`, `teleop` -> `telling op`, `release the torque` -> `release that york`) and the wav-corpus rebuild recipe are in `references/voice-control.md` — read it before touching the phrase table, the matcher or the intent thresholds.
 
 Anything marked **[asks first]** speaks its intent and waits for a spoken yes (`no` always beats `yes`); no answer, no arm motion. While a job runs the mic stays open and `stop` cancels it. `python web\voice.py --commands` prints the full phrase list.
 
@@ -200,6 +201,32 @@ Anything marked **[asks first]** speaks its intent and waits for a spoken yes (`
 - `CyborgAerial/lerobot-nexarm-snapshot` — **private mirror** of the working state. It cannot take the real history (upstream's `tests/artifacts/**` Git LFS objects were never downloaded here and GitHub rejects a push referencing them), so `push_snapshot.bat` / `python push_snapshot.py` builds a fixture-free snapshot commit and force-updates it; `--dry-run` previews. Run it after committing — it uploads the *working tree*, not HEAD.
 - GitHub credentials live in Windows Credential Manager via git's `wincred` helper (github.com scoped), so pushes never prompt.
 - Nothing large is tracked: `outputs/` (7.6 G of training runs), `models/`, `web/caps`, `web/jobs` are gitignored.
+- The repo also carries the agent's own tooling in `hermes/`: `hermes/skills/embedded/nexarm/` is this skill copied whole (a directory, so `references/`, `scripts/` and `templates/` travel too), `hermes/SETUP-NEW-LAPTOP.md` is the bootstrap for a fresh machine, `hermes/requirements-nexarm.txt` the measured pins, `hermes\sync-skill.bat` copies the live skill back over the repo copy.
+- Install the skill on a machine by copying the tree — `robocopy "<clone>\hermes\skills" "%LOCALAPPDATA%\hermes\skills" /E`. `hermes skills install <url to SKILL.md>` fetches only that one file and leaves the linked scripts and references behind.
+- After editing the skill on either machine, run `hermes\sync-skill.bat`, review `git diff -- hermes`, commit: the two copies drift otherwise.
+- Clone a fresh machine with `set GIT_LFS_SKIP_SMUDGE=1` before `git clone` — upstream's ~899 LFS test fixtures are large and no NexArm work touches them.
+- Three things git cannot carry, copy them by hand: the policy checkpoint (`outputs\train\nexarm_act_pick3\checkpoints\last\pretrained_model`, ~198 MB), the pick3 dataset (`%USERPROFILE%\.cache\huggingface\lerobot\local\nexarm_pick3_*`, ~496 MB) and the Vosk model (~68 MB, re-downloadable).
+
+## Linux / Ubuntu (the second laptop)
+
+Every Windows-only piece picks its Linux answer at runtime — no code edits on the Ubuntu box:
+
+| Windows | Linux |
+|---|---|
+| `backend=Cv2Backends.DSHOW` on each camera config | `default_capture_backend()` (`lerobot.cameras.configs`) → DSHOW on Windows, **V4L2** on Linux; used by teleoperate/record/rollout/dryrun/`cam_snapshot`/`camera_snapshot` |
+| TTS via PowerShell + SAPI child | `web/voice.py` tries `espeak-ng`, then `espeak`, then `spd-say -w`, then console-only. `sudo apt install espeak-ng`; `--voice en-gb`, `--rate` maps onto espeak speed |
+| `run_*.bat` + `%~dp0` + `%USERPROFILE%\miniconda3` | `run_dashboard.sh`, `run_voice.sh`, `push_snapshot.sh`, `hermes/sync-skill.sh`; env found via `CONDA_ROOT` (default `~/miniconda3`) |
+| `COM6` / `COM7` | `/dev/ttyUSB0` / `/dev/ttyUSB1` — ch341 is in-tree, no driver needed |
+| `mklink /J` for `checkpoints/last` | plain symlinks work; the Developer-Mode workaround is Windows-only |
+| `subprocess.CREATE_NO_WINDOW` | already guarded by `os.name == "nt"` |
+
+Linux traps, roughly in the order they bite:
+- `sudo usermod -aG dialout $USER` **and re-login**, or every port open raises PermissionError (`groups` to confirm).
+- The two CH340s are still interchangeable and the `/dev/ttyUSB*` names can swap between replugs. Name them by a teleop test, or pin them with a udev rule on the USB port path (`hermes/SETUP-UBUNTU.md` has the rule).
+- Cameras are `/dev/video0..N`; integer indexes behave as on Windows. `scripts/camera_snapshot.py` sets MJPG on Linux so two cameras fit on one USB bus. Identify every index by content — the laptop's built-in cam is the one to drop.
+- Audio: `sudo apt install libportaudio2 espeak-ng`; check `python web/voice.py --probe-mic`, then `--list-mics` and `--mic N` if the default input is wrong.
+- `espeak-ng -w` writes 22.05 kHz wavs; `voice.transcript_of_wav` resamples, so the phrase-corpus regression still runs on Linux.
+- Frame budget differs per machine: pass `--fps 15` and raise it only until the `Record loop is running slower` warning stops.
 
 ## Pitfalls
 
@@ -207,10 +234,9 @@ Anything marked **[asks first]** speaks its intent and waits for a spoken yes (`
 - Follower still during teleop: wrong COM port, firmware missing LeRobot bridge CMD 68, or needs a power cycle.
 - `ModuleNotFoundError: serial` after a successful `[nexarm]` install means pyserial was never in that extra — install it; do not reinstall the whole env.
 - `C:\\Espressif\\tools\\python\\python.exe: ... No module named 'lerobot'` means Command Prompt used Espressif Python instead of the conda env. Re-run `C:\\Users\\bon3z\\miniconda3\\Scripts\\activate.bat nexarm` so the prompt shows `(nexarm)`, then `where python` must list `C:\\Users\\bon3z\\miniconda3\\envs\\nexarm\\python.exe` first. Do not use Espressif, Hermes, or WindowsApps Python.
-- Index numbers do not survive a replug: after one, index 2 showed the laptop webcam and index 1 the stand camera (a voice-triggered snapshot caught it — the still was the operator's face, and a rollout would have gone into the policy blind on the `front` view). Classify every index by its still with `scripts/camera_snapshot.py`, then fix `FRONT_CAM, WRIST_CAM` in `web/server.py`; do not assume yesterday's mapping or the fork's 0/1 defaults.
+- Index numbers do not survive a replug: after one, index 2 showed the laptop webcam and index 1 the stand camera (a voice-triggered snapshot caught it — the still was the operator's face, and a rollout would have gone into the policy blind on the `front` view). Classify every index by its still with `scripts/camera_snapshot.py`, then fix `FRONT_CAM, WRIST_CAM` in `web/server.py`; do not assume yesterday's mapping or the fork's 0/1 defaults, and restart the dashboard so the new constants take effect. The rollout start-pose guard only proves the arm is at the recorded start — it never looks at the cameras, so snapshot and eyeball the front view before a rollout.
 - Swapped `front`/`wrist` trains a policy that cannot see the table. Judge Rerun `front (mat)` / `wrist (fingers)`. A leftover `rerun.exe` with no teleop python is a crash spawn — ignore it.
 - Do not use LeRobot `log_rerun_data` (dotted `observation.wrist` stays on 3D/welcome). Do not call `rr.set_time_sequence` (rerun-sdk 0.33 only has `rr.set_time(..., sequence=)`). Do not `cv2.imshow`: `nexarm` is `opencv-python-headless` and `cvShowImage` aborts after logging front, so wrist never reaches Rerun. Log both cameras to Rerun only. Do not add `--no-display`. First frames can be black ~1 s. Face = laptop webcam (index 1); ceiling = wrist pointed up.
-- Voice rollout can be refused on a rig the browser UI would happily run: the pose guard only proves the arm is at the recorded start. The front camera is the usual culprit — on 2026-11-28 (pick3 checkpoint, arm exactly at `pickup_home`, wrist cam correct at mat+fingers) index 2 was showing the room (window, chair), which fails a rollout that looks fine in the pose read. Snapshot before believing a voice rollout is ready.
 - On this Windows laptop, OpenCV `backend=ANY` (default) tries FFmpeg DirectShow listing and fails (`Failed to open OpenCVCamera(0)`). Pin `backend=Cv2Backends.DSHOW` (700). Two kit cams cannot both open at 640x480 (USB bandwidth — second index fails). `NexArmFollower.connect` must open **wrist then front** (320x240 then 640x480); iterating `cameras.values()` in dict order is not enough if someone listed front first. Wrist is mounted inverted — `rotation=180` on `wrist` in teleoperate/record/rollout. Never use the laptop webcam index as a robot camera. One cam failing must not abort the whole `get_observation` loop or the other cam looks “fine” while wrist is dead.
 - Binding the laptop webcam as `wrist` trains ACT on the operator's face. Three OpenCV indexes on this PC is normal; the face still is the one to drop.
 - Follower gripper polarity: **1195 = fully open**, ~2200–2400 = closed on the screwdriver handle, ~2777 state / 2833 action = fully closed empty. Higher tick is MORE CLOSED. An earlier version of this skill had it inverted and failed five good open-start takes; when the user says the jaws were open and the wrist still shows them spread, believe that over a remembered tick rule. Prove polarity from the data before judging: a contact sheet of wrist frames labelled with ticks, plus the load gap (action − state stays tens to hundreds of ticks while squeezing an object, ~0 at the free open stop). A keeper starts ≤ ~1400 with empty jaws, closes to ~2300, moves the arm while closed (lift), releases back to ~1195. Score with `scripts/review_episodes.py`.

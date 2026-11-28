@@ -6,7 +6,8 @@ on another laptop can be brought up from a clone.
 | Path | What it is |
 |---|---|
 | `skills/embedded/nexarm/` | the Hermes **skill** — the authoritative procedure set (env setup, teleop / record / train / rollout, web dashboard, voice control, and the pitfalls that cost real debugging time). The agent loads it by name once installed. |
-| `SETUP-NEW-LAPTOP.md` | bootstrap for a new machine: env, dependencies, cameras, ports, data to copy, verification checklist. |
+| `SETUP-WINDOWS.md` | bootstrap on Windows: env, dependencies, cameras, COM ports, data to copy, verification checklist. |
+| `SETUP-UBUNTU.md` | the same for Ubuntu: apt packages, `dialout`, `/dev/ttyUSB*` + udev names, V4L2/MJPG cameras, espeak-ng voice, `.sh` launchers. |
 | `requirements-nexarm.txt` | pinned extras installed on top of the clone's `.[nexarm]` extra. |
 
 ## Install the skill on the new machine

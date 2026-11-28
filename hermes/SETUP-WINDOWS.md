@@ -1,4 +1,7 @@
-# NexArm on a fresh Windows laptop — bootstrap
+# NexArm on Windows — bootstrap
+
+**On Ubuntu? Use `SETUP-UBUNTU.md` instead** — different packages, device names,
+launchers and speech engine.
 
 Assumes Windows 11, an NVIDIA GPU (the original rig: RTX 4060 8 GB, driver 566.07 /
 CUDA 12.7), and a free USB port per device: two ESP32 arm boards, two USB cameras,

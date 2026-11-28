@@ -47,7 +47,7 @@ CAPS.mkdir(exist_ok=True)
 
 # Jobs run with the interpreter that runs this server, which must be the
 # `nexarm` env python — so there is no per-user path to edit on a new laptop
-# (see hermes/SETUP-NEW-LAPTOP.md).
+# (see hermes/SETUP-WINDOWS.md, or SETUP-UBUNTU.md on Linux).
 CONDA_PY = Path(sys.executable)
 # Machine-specific defaults — override on the command line instead of editing this
 # file (run_dashboard.bat passes flags through):
@@ -415,7 +415,7 @@ def main():
     print(f"  concurrency: 1 arm command at a time (serial lock on {FOLLOWER_PORT})")
     if not (REPO / PICK3 / "model.safetensors").exists():
         print(f"  WARNING: policy checkpoint missing at {PICK3} — rollout and dryrun will\n"
-              f"           fail until it is copied (see hermes/SETUP-NEW-LAPTOP.md)")
+              f"           fail until it is copied (see hermes/SETUP-WINDOWS.md / SETUP-UBUNTU.md)")
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     try:
         srv.serve_forever()
