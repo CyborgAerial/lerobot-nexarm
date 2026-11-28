@@ -31,7 +31,7 @@ which reads like a missing board.
     conda create -n nexarm python=3.12 -y
     conda activate nexarm
     pip install -e ".[training,viz]"
-    pip install "pyserial>=3.5,<4.0"                 # not in the [nexarm] extra
+    pip install "pyserial>=3.5,<4.0"                 # [training] already provides it; harmless
     pip install -r hermes/requirements-nexarm.txt
     python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('lerobot OK')"
     python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
