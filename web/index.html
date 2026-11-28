@@ -143,12 +143,23 @@ kbd{background:var(--panel2);border:1px solid var(--line);padding:0 5px;border-r
       <div class="panel">
         <h2>Movement library</h2>
         <div class="mov" id="movList"></div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap">
+          <input id="poseName" value="home" placeholder="pose name" style="width:90px;padding:5px 7px;border-radius:6px;border:1px solid var(--border);background:transparent;color:inherit;font-size:12px">
+          <button onclick="savePose()">Save current pose</button>
+          <span id="poseMsg" class="hmeta" style="font-size:11px"></span>
+        </div>
       </div>
       <div class="panel" style="margin-top:16px">
-        <h2>Live camera (latest capture)</h2>
-        <div class="cams">
-          <div class="imgwrap"><span class="lbl">front</span><img id="camFrontImg" src=""></div>
-          <div class="imgwrap"><span class="lbl">wrist</span><img id="camWristImg" src=""></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <h2 style="margin:0">Cameras — last capture</h2>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span id="capMsg" class="hmeta" style="font-size:11px"></span>
+            <button id="capBtn" onclick="captureNow()">Capture now</button>
+          </div>
+        </div>
+        <div class="cams" style="margin-top:10px">
+          <div class="imgwrap"><span class="lbl">front</span><img id="camFrontImg" alt="front camera" src=""></div>
+          <div class="imgwrap"><span class="lbl">wrist</span><img id="camWristImg" alt="wrist camera" src=""></div>
         </div>
         <div class="capsrow" id="capsRow"></div>
       </div>
@@ -182,6 +193,7 @@ async function refresh(){
     document.getElementById('camWrist').textContent=d.cams.wrist;
     renderJob(d.job); renderMovements(d.movements);
     if(d.recent_caps&&d.recent_caps.length)renderCaps(d.recent_caps);
+    applyCaps(d.caps_at);
     loadHistory();
     badge('connected','on');
     if(!d.job||!d.job.running)readPose();
@@ -209,21 +221,62 @@ function renderJob(job){
   tail.scrollTop=tail.scrollHeight;
 }
 
-const KIND_LABEL={rollout:'Run',dryrun:'Preview',hold:'Hold now',snapshot:'Capture',release:'Release',goto:'Go to pose'};
+const KIND_LABEL={rollout:'Run',dryrun:'Preview',hold:'Hold now',snapshot:'Capture',release:'Release',goto:'Go to pose',gripper:'Gripper'};
 function renderMovements(movs){
   const el=document.getElementById('movList');if(!movs)return;
-  el.innerHTML=movs.map(m=>`
+  el.innerHTML=movs.map(m=>{
+    const payload=m.pose?{pose:m.pose}:(m.action?{action:m.action}:{});
+    return `
     <div class="mcard">
       <h3>${m.name} <span style="font-size:11px;color:var(--mut)">${m.kind}</span></h3>
       <p>${m.desc}</p>
-      <button onclick="launch('${m.kind}',${m.pose?`{pose:'${m.pose}'}`:'{}'})">${KIND_LABEL[m.kind]||'Run'}</button>
-    </div>`).join('');
+      <button onclick='launch(${JSON.stringify(m.kind)},${JSON.stringify(payload)})'>${m.btn||KIND_LABEL[m.kind]||'Run'}</button>
+    </div>`}).join('');
   // teleop handled separately by its own toggle
+}
+
+const CAP_IMG={front:'camFrontImg',wrist:'camWristImg'};
+function applyCaps(capsAt){
+  // the two big frames are driven by the mtime of latest_<side>.jpg, so they fill in
+  // on first load and refresh after any capture (button, teleop, rollout)
+  if(!capsAt)return;
+  for(const side of ['front','wrist']){
+    const img=document.getElementById(CAP_IMG[side]); if(!img)continue;
+    const t=capsAt[side]; if(!t)continue;
+    if(img.dataset.t===String(t))continue;
+    img.dataset.t=String(t);
+    img.src=`${API}cap/latest_${side}.jpg?t=${t}`;
+    img.title=`latest ${side} · ${new Date(t*1000).toLocaleTimeString()}`;
+  }
+}
+function showCap(name){
+  const side=name.indexOf('wrist')===0?'wrist':'front';
+  const img=document.getElementById(CAP_IMG[side]);
+  img.dataset.t=''; img.src=`${API}cap/${name}`; img.title=name;
+}
+async function captureNow(){
+  const btn=document.getElementById('capBtn'),msg=document.getElementById('capMsg');
+  btn.disabled=true; msg.textContent='capturing…';
+  try{
+    const r=await fetch(API+'snapshot',{method:'POST'}).then(x=>x.json());
+    if(!r.ok){msg.textContent=r.error||'busy — stop teleop first';}
+    else{
+      let done=false;
+      for(let i=0;i<25&&!done;i++){                     // job takes ~2-4 s
+        await new Promise(s=>setTimeout(s,700));
+        const d=await fetch(API+'status').then(x=>x.json());
+        if(!d.job||!d.job.running){done=true;applyCaps(d.caps_at);renderCaps(d.recent_caps||[]);}
+      }
+      msg.textContent=done?'captured':'still running — check the log';
+    }
+  }catch(e){msg.textContent='capture failed: '+e}
+  finally{btn.disabled=false;setTimeout(()=>{msg.textContent=''},4000)}
 }
 
 function renderCaps(names){
   const row=document.getElementById('capsRow');
-  const imgs=names.slice(-6).reverse().filter(n=>n.indexOf('wrist')<0).map(n=>`<img src="${API}cap/${n}" title="${n}">`);
+  const imgs=names.filter(n=>/^(front|wrist)_/.test(n)).slice(-6).reverse()
+    .map(n=>`<img src="${API}cap/${n}" title="${n}" onclick="showCap('${n}')">`);
   if(imgs.length)row.innerHTML=imgs.join('');
 }
 
@@ -259,6 +312,19 @@ async function toggleTeleop(on){
   }catch(e){setErr(String(e));document.getElementById('telopSw').checked=false}
 }
 
+async function savePose(){
+  const nm=(document.getElementById('poseName').value||'home').trim()||'home';
+  const msg=document.getElementById('poseMsg');
+  msg.textContent='reading arm…';
+  try{
+    const r=await fetch(API+'poses/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm})}).then(x=>x.json());
+    if(!r.ok){msg.textContent='✗ '+(r.error||'failed');setErr(r.error||'save failed');return;}
+    msg.textContent='✓ '+r.message;
+    const s=await fetch(API+'status').then(x=>x.json());
+    renderMovements(s.movements);
+  }catch(e){msg.textContent='✗ '+e;}
+}
+
 async function launch(kind,payload){
   setErr('');
   let endpoint;
@@ -268,6 +334,7 @@ async function launch(kind,payload){
   else if(kind==='snapshot')endpoint='snapshot';
   else if(kind==='release')endpoint='release';
   else if(kind==='goto')endpoint='goto';
+  else if(kind==='gripper')endpoint='gripper';
   else return;
   const r=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})}).then(x=>x.json());
   if(!r.ok)setErr(r.error||'error');
@@ -275,7 +342,7 @@ async function launch(kind,payload){
   else startPoll();
 }
 
-function armStop(){fetch(API+'hold',{method:'POST'});setErr('HOLD: kept current pose (no goal written)')}
+function armStop(){fetch(API+'hold',{method:'POST'}).then(x=>x.json()).then(r=>setErr((r&&r.message)||'HOLD: kept current pose')).catch(e=>setErr('HOLD failed: '+e));stopPoll()}
 function cancel(){fetch(API+'cancel',{method:'POST'});setErr('cancelled')}
 
 function startPoll(){stopPoll();pollTimer=setInterval(refresh,1500);setTimeout(stopPoll,150000)}

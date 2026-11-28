@@ -180,3 +180,6 @@ models/
 web/caps/
 web/jobs/
 web/voice.log
+
+# Dashboard state: poses recorded on THIS arm, not source
+web/user_poses.json

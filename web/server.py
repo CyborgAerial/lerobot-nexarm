@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -63,7 +64,52 @@ NAMED_POSES = {
     "pickup_home": {"pan": 2355, "lift": 1518, "elbow": 994, "wflex": 2592, "wroll": 2414, "grip": 1195},
     "park_reach": {"elbow": 1600, "wflex": 2900},
 }
+PICKUP_HOME = dict(NAMED_POSES["pickup_home"])
+
+# --- user-defined poses, saved from the dashboard -------------------------
+# A saved pose is a read-back goal, so the read has to be trustworthy: every
+# joint must be off its rails before it is allowed to become a pose.
+POSES_FILE = Path(__file__).resolve().parent / "user_poses.json"
+JOINT_ORDER = ("pan", "lift", "elbow", "wflex", "wroll", "grip")
+# elbow floor is ~544 on this arm (mechanical stop), the others ~0/4095 rails.
+JOINT_RANGE = {"pan": (80, 4015), "lift": (80, 4015), "elbow": (560, 4035),
+               "wflex": (80, 4015), "wroll": (80, 4015), "grip": (80, 4015)}
+
+
+def load_user_poses() -> dict:
+    try:
+        raw = json.loads(POSES_FILE.read_text())
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        return {}
+    out = {}
+    for name, ticks in (raw or {}).items():
+        if isinstance(ticks, dict) and all(j in ticks for j in JOINT_ORDER):
+            try:
+                out[str(name)] = {j: int(ticks[j]) for j in JOINT_ORDER}
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+USER_POSES = load_user_poses()
+NAMED_POSES.update(USER_POSES)
+
+
+def check_pose(ticks: dict):
+    """Return an error string if any joint sits on/near a rail, else None."""
+    for joint, (lo, hi) in JOINT_RANGE.items():
+        t = ticks.get(joint)
+        if t is None:
+            return f"missing {joint}"
+        if not lo <= int(t) <= hi:
+            return f"{joint}={t} is outside the safe band {lo}..{hi} (arm on a rail)"
+    return None
 GO_SCRIPT = "examples/nexarm/go_to_pose.py"
+GRIPPER_SCRIPT = "examples/nexarm/gripper.py"
+GRIPPER_OPEN = 1200   # jaws apart; pick3 open value is 1195
+GRIPPER_CLOSE = 2780  # jaws commanded together; stalls on whatever is between
 
 _lock = threading.Lock()
 _active = {"job": None}
@@ -151,6 +197,88 @@ class Job:
             self.proc.terminate()
 
 
+ARM_SCRIPTS = ("examples/nexarm/teleoperate.py", "examples/nexarm/rollout.py",
+               "examples/nexarm/dryrun_policy.py", "examples/nexarm/go_to_pose.py")
+ARM_DRIVERS = ("teleoperate.py", "rollout.py", "dryrun_policy.py", "go_to_pose.py",
+               "torque_off.py")
+
+
+def arm_script_pids() -> list[int]:
+    """PIDs of arm-driving scripts, including ones this server did not spawn.
+
+    A child started before a server restart keeps the bus and keeps driving the
+    arm, but it is not in _active. HOLD and Cancel must reach those too.
+    """
+    pids: list[int] = []
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return pids
+    me = os.getpid()
+    for ent in proc.iterdir():
+        if not ent.name.isdigit() or int(ent.name) == me:
+            continue
+        try:
+            cmd = (ent / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if any(s in cmd for s in ARM_SCRIPTS):
+            pids.append(int(ent.name))
+    return pids
+
+
+def _sigint(pid: int) -> bool:
+    try:
+        os.kill(pid, signal.SIGINT)
+        return True
+    except OSError:
+        return False
+
+
+def do_hold() -> dict:
+    """HOLD = stop whatever is driving the arm and write no goal.
+
+    SIGINT first so teleop/rollout unwind the way Ctrl+C does (the scripts hold
+    the last commanded pose), then SIGTERM for anything that ignored it.
+    """
+    stopped: list[str] = []
+    with _lock:
+        j = _active.get("job")
+    tracked = j if (j and j.running()) else None
+    if tracked:
+        stopped.append(tracked.name)
+        _sigint(tracked.proc.pid)
+    else:
+        for pid in arm_script_pids():
+            if _sigint(pid):
+                stopped.append(f"pid {pid}")
+    deadline = time.time() + 6.0
+    while time.time() < deadline:
+        if tracked and not tracked.running():
+            break
+        if not tracked and not arm_script_pids():
+            break
+        time.sleep(0.1)
+    if tracked:
+        if tracked.running():
+            tracked.stop()
+            stopped.append(f"(forced {tracked.name})")
+        with _lock:
+            if _active.get("job") is tracked:
+                _active["job"] = None
+    for pid in arm_script_pids():
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped.append(f"(forced pid {pid})")
+        except OSError:
+            pass
+    if stopped:
+        msg = ("hold: stopped " + ", ".join(stopped) +
+               " — arm holds its current pose, no goal written")
+    else:
+        msg = "hold: nothing running, no goal written (kept current pose)"
+    return {"ok": True, "message": msg, "job": None}
+
+
 def movements() -> list[dict]:
     return [
         {"name": "Pick up the screwdriver (ACT rollout)",
@@ -159,13 +287,13 @@ def movements() -> list[dict]:
          "script": "examples/nexarm/rollout.py",
          "args": ["--follower-port", FOLLOWER_PORT, "--policy-path", PICK3,
                   "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM),
-                  "--fps", "15", "--strategy", "base", "--duration", "30"]},
+                  "--fps", "30", "--strategy", "base", "--duration", "30"]},
         {"name": "Dryrun (preview, no arm moves)",
          "desc": "Read pose + both cams, print the first action chunk, save a still. Safe.",
          "kind": "dryrun",
          "script": "examples/nexarm/dryrun_policy.py",
          "args": ["--follower-port", FOLLOWER_PORT, "--policy-path", PICK3,
-                  "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM), "--fps", "15"]},
+                  "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM), "--fps", "30"]},
         {"name": "Snapshot cameras",
          "desc": "Grab one front + wrist still and show them in the dashboard.",
          "kind": "snapshot",
@@ -180,12 +308,26 @@ def movements() -> list[dict]:
          "desc": "No goal written. Keeps the follower where it is. Use before/after any job.",
          "kind": "hold",
          "script": None, "args": []},
+        {"name": "Open gripper (place a tool)",
+         "desc": f"Jaws apart to {GRIPPER_OPEN}. Only the gripper moves; the arm holds the pose it is in — use this to drop a tool into the jaws.",
+         "kind": "gripper", "action": "open", "btn": "Open gripper",
+         "script": GRIPPER_SCRIPT, "args": []},
+        {"name": "Close gripper (grip the tool)",
+         "desc": f"Jaws drive together to {GRIPPER_CLOSE} and stall on whatever is between them; a stall counts as gripping. Pose unchanged.",
+         "kind": "gripper", "action": "close", "btn": "Close gripper",
+         "script": GRIPPER_SCRIPT, "args": []},
         {"name": "Go to pickup-home pose",
          "desc": "Stepped, bounded move to the recorded pick3 start (mid-range elbow, open gripper). Hold only; torque stays on.",
          "kind": "goto",
          "pose": "pickup_home",
          "script": GO_SCRIPT,
          "args": []},
+    ] + [
+        {"name": "Go to " + nm.replace("_", " ").title() + " pose",
+         "desc": "Your saved pose " + nm + " = " + "/".join(str(USER_POSES[nm][j]) for j in JOINT_ORDER)
+                 + ". Stepped, bounded move; torque stays on.",
+         "kind": "goto", "pose": nm, "script": GO_SCRIPT, "args": []}
+        for nm in sorted(USER_POSES)
     ]
 
 
@@ -198,6 +340,11 @@ def goto_args(name: str) -> list[str]:
     for joint, tick in NAMED_POSES[name].items():
         args += [f"--{long.get(joint, joint)}", str(tick)]
     return args
+
+
+def gripper_args(action: str) -> list[str]:
+    return ["--follower-port", FOLLOWER_PORT, "--action", action,
+            "--open", str(GRIPPER_OPEN), "--close", str(GRIPPER_CLOSE)]
 
 
 def active_job():
@@ -245,6 +392,53 @@ def do_pose():
         return {"ok": False, "error": f"pose read failed: {e}", "http": 500}
 
 
+LONG_TO_SHORT = {"shoulder_pan": "pan", "shoulder_lift": "lift", "elbow_flex": "elbow",
+                 "wrist_flex": "wflex", "wrist_roll": "wroll", "gripper": "grip"}
+
+
+def do_save_pose(name) -> dict:
+    """Save the arm's CURRENT pose as a named pose (e.g. a new home)."""
+    name = "".join(c for c in str(name or "home").strip().lower().replace(" ", "_")
+                   if c.isalnum() or c == "_")[:24]
+    if not name:
+        return {"ok": False, "error": "pose needs a name", "http": 400}
+    st = active_job()
+    if st["running"]:
+        return {"ok": False, "http": 409,
+                "error": f"arm busy with {st['name']} — press Hold first, then save"}
+    res = do_pose()
+    if not res.get("ok"):
+        return res
+    ticks = {LONG_TO_SHORT[k]: int(v) for k, v in res["pose"].items() if k in LONG_TO_SHORT}
+    err = check_pose(ticks)
+    if err:
+        return {"ok": False, "http": 409, "pose": ticks,
+                "error": f"not saving {name}: {err} — move the arm off the stop and retry"}
+    USER_POSES[name] = ticks
+    NAMED_POSES[name] = ticks
+    try:
+        POSES_FILE.write_text(json.dumps(USER_POSES, indent=2, sort_keys=True) + "\n")
+    except Exception as e:
+        return {"ok": False, "http": 500, "error": f"{name} kept in memory only, write failed: {e}"}
+    return {"ok": True, "name": name, "pose": ticks,
+            "message": f"saved {name} = " + "/".join(str(ticks[j]) for j in JOINT_ORDER)}
+
+
+def do_delete_pose(name) -> dict:
+    """Remove a user-saved pose. Built-in poses (pickup_home, park_reach) are not deletable."""
+    name = str(name or "").strip().lower().replace(" ", "_")
+    if name in ("pickup_home", "park_reach") or name not in USER_POSES:
+        return {"ok": False, "http": 404,
+                "error": f"no user pose {name!r} (deletable: {sorted(USER_POSES) or 'none'})"}
+    USER_POSES.pop(name, None)
+    NAMED_POSES.pop(name, None)
+    try:
+        POSES_FILE.write_text(json.dumps(USER_POSES, indent=2, sort_keys=True) + "\n")
+    except Exception as e:
+        return {"ok": False, "http": 500, "error": f"removed from memory, write failed: {e}"}
+    return {"ok": True, "name": name, "message": f"deleted {name}"}
+
+
 def status():
     ports = []
     try:
@@ -252,11 +446,18 @@ def status():
         ports = [f"{p.device}|{p.description}" for p in lp.comports()]
     except Exception as e:
         ports = [f"serial err: {e}"]
-    caps = sorted(CAPS.glob("*.jpg"))
+    caps = sorted(CAPS.glob("*.jpg"), key=lambda p: p.stat().st_mtime)
+    stamp = {}
+    for label in ("front", "wrist"):
+        p = CAPS / f"latest_{label}.jpg"
+        stamp[label] = int(p.stat().st_mtime) if p.exists() else 0
     return {
         "ports": ports, "follower": FOLLOWER_PORT, "leader": LEADER_PORT,
         "cams": {"front": FRONT_CAM, "wrist": WRIST_CAM},
-        "recent_caps": [c.name for c in caps[-6:]],
+        # newest first, by mtime (alphabetical order put every wrist_* last, so the
+        # strip showed wrist stills only); latest_*.jpg is the same image, skip it
+        "recent_caps": [c.name for c in caps if not c.name.startswith("latest_")][-6:],
+        "caps_at": stamp,
         "job": active_job(), "movements": movements(),
     }
 
@@ -296,7 +497,9 @@ def route(h, method: str, path: str, body: dict):
         return {"ok": True, "id": jid, "log": lp.read_bytes().decode("utf-8", "replace")}
     if method == "GET" and path == "/api/movements":
         return {"movements": movements()}
-    if method == "GET" and path.startswith("/cap/"):
+    if method == "GET" and (path.startswith("/cap/") or path.startswith("/api/cap/")):
+        # index.html builds its image URLs as `${API}cap/...` (= /api/cap/...) while the
+        # documented route is /cap/<name>; accept both so neither side can 404 the pane
         return {"__file": CAPS / unquote(path.split("/")[-1]), "ctype": "image/jpeg"}
     if method == "POST" and path == "/api/teleop":
         on = bool(body.get("on"))
@@ -306,7 +509,8 @@ def route(h, method: str, path: str, body: dict):
                 return {"ok": False, "error": f"arm busy with {j.name}", "http": 409}
             return submit("teleop", "examples/nexarm/teleoperate.py",
                           ["--follower-port", FOLLOWER_PORT, "--leader-port", LEADER_PORT,
-                           "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM), "--fps", "15"])
+                           "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM),
+                           "--fps", "30", "--no-display"])
         else:
             if j and j.running() and "teleop" in j.name:
                 j.stop()
@@ -315,11 +519,11 @@ def route(h, method: str, path: str, body: dict):
         return submit("rollout", "examples/nexarm/rollout.py",
                       ["--follower-port", FOLLOWER_PORT, "--policy-path", PICK3,
                        "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM),
-                       "--fps", "15", "--strategy", "base", "--duration", "30"])
+                       "--fps", "30", "--strategy", "base", "--duration", "30"])
     if method == "POST" and path == "/api/dryrun":
         return submit("dryrun", "examples/nexarm/dryrun_policy.py",
                       ["--follower-port", FOLLOWER_PORT, "--policy-path", PICK3,
-                       "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM), "--fps", "15"])
+                       "--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM), "--fps", "30"])
     if method == "POST" and path == "/api/snapshot":
         return submit("snapshot", "web/cam_snapshot.py",
                       ["--front-cam", str(FRONT_CAM), "--wrist-cam", str(WRIST_CAM)])
@@ -327,7 +531,14 @@ def route(h, method: str, path: str, body: dict):
         return submit("release", "examples/nexarm/torque_off.py",
                       ["--follower-port", FOLLOWER_PORT, "--hold-sec", "3"])
     if method == "POST" and path == "/api/hold":
-        return {"ok": True, "message": "hold: no command issued (kept current pose)", "job": None}
+        return do_hold()
+    if method == "GET" and path == "/api/poses":
+        return {"ok": True, "poses": NAMED_POSES, "user": sorted(USER_POSES),
+                "pickup_home": PICKUP_HOME}
+    if method == "POST" and path == "/api/poses/save":
+        return do_save_pose(body.get("name"))
+    if method == "POST" and path == "/api/poses/delete":
+        return do_delete_pose(body.get("name"))
     if method == "POST" and path == "/api/goto":
         name = body.get("pose") or body.get("name")
         if name and name in NAMED_POSES:
@@ -341,23 +552,37 @@ def route(h, method: str, path: str, body: dict):
                 args += [f"--{j}", str(int(t))]
             return submit("goto:custom", GO_SCRIPT, args)
         return {"ok": False, "error": "goto needs pose name or joint goals", "http": 400}
+    if method == "POST" and path == "/api/gripper":
+        action = str(body.get("action") or "").strip().lower()
+        if action not in ("open", "close"):
+            return {"ok": False, "error": "gripper needs action: open|close", "http": 400}
+        return submit("gripper:" + action, GRIPPER_SCRIPT, gripper_args(action))
     if method == "POST" and path == "/api/pose":
         return do_pose()
     if method == "POST" and path == "/api/cancel":
-        with _lock:
-            _active["job"] = None
-        return {"ok": True, "message": "cancelled"}
+        # Same as HOLD: dropping the reference alone leaves the child driving the arm.
+        res = do_hold()
+        return {"ok": True, "message": "cancelled" + res["message"][len("hold:"):], "job": None}
     return {"ok": False, "error": "not found", "http": 404}
+
+
+# A client that closes before reading the response (a page reload, a script that exits on
+# the POST reply, `curl | head`) raises BrokenPipeError from wfile.write. socketserver then
+# dumps a full traceback per request; swallow it, the response was simply never wanted.
+_CLIENT_GONE = (BrokenPipeError, ConnectionResetError)
 
 
 def _send_json(h, obj, status=200):
     data = json.dumps(obj).encode("utf-8")
-    h.send_response(status)
-    h.send_header("Content-Type", "application/json")
-    h.send_header("Content-Length", str(len(data)))
-    h.send_header("Access-Control-Allow-Origin", "*")
-    h.end_headers()
-    h.wfile.write(data)
+    try:
+        h.send_response(status)
+        h.send_header("Content-Type", "application/json")
+        h.send_header("Content-Length", str(len(data)))
+        h.send_header("Access-Control-Allow-Origin", "*")
+        h.end_headers()
+        h.wfile.write(data)
+    except _CLIENT_GONE:
+        return
 
 
 def _send_file(h, path: Path, ctype: str):
@@ -365,11 +590,14 @@ def _send_file(h, path: Path, ctype: str):
         _send_json(h, {"ok": False, "error": "not found"}, 404)
         return
     data = path.read_bytes()
-    h.send_response(200)
-    h.send_header("Content-Type", ctype)
-    h.send_header("Content-Length", str(len(data)))
-    h.end_headers()
-    h.wfile.write(data)
+    try:
+        h.send_response(200)
+        h.send_header("Content-Type", ctype)
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        h.wfile.write(data)
+    except _CLIENT_GONE:
+        return
 
 
 class Handler(BaseHTTPRequestHandler):
