@@ -130,3 +130,20 @@ Keep the dataset's timestamped folder name — LeRobot resolves it by that path.
 - Expect the trained policy to miss on a different desk — it is rig-specific (lighting,
   mat, taped camera, object spot). Re-record rather than retrain blindly; the skill's
   record/train/rollout section is the procedure.
+
+## 9. Pushing from this machine
+
+Cloning and pulling need no credentials (the fork is public); pushing does:
+
+    # a token stored once (writes ~/.git-credentials — use a PAT with repo+workflow)
+    git config --global credential.helper store
+    git push                 # username = your GitHub login, password = the PAT
+    # ...or, if you prefer the CLI:  gh auth login
+
+Remotes on the clone: `origin` = `CyborgAerial/lerobot-nexarm` (your fork — ordinary
+`git push` works), `upstream` = `Hiwonder/lerobot-nexarm` (for pulling upstream
+updates), `mine` = the private mirror that `./push_snapshot.sh` force-updates.
+
+After editing the skill on this machine, run `./hermes/sync-skill.sh` to copy the live
+skill back into the repo, then commit and push — that keeps the two laptops' skills
+from drifting.
