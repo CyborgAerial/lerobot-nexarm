@@ -74,6 +74,11 @@ def main():
         joint_idx = {n: i for i, n in enumerate(JOINT_NAMES)}
         targets = list(goals)  # names to drive
         TOL = 12               # ticks of converged tolerance (reads jitter a few)
+        STALL_TICKS = 3        # improvement smaller than this = no progress
+        STALL_LOOPS = 10       # 10 loops (~0.3 s) of no progress -> joint is drooping
+        best = {n: abs(goals[n] - cur[joint_idx[n]]) for n in targets}
+        stall = {n: 0 for n in targets}
+        settled_short: set[str] = set()
         t0 = time.time()
         while True:
             stepped = False
@@ -82,6 +87,9 @@ def main():
                 goal = goals[name]
                 if abs(goal - cur[i]) <= TOL:
                     continue  # this joint is converged; stop commanding it
+                if name in settled_short:
+                    cur[i] = goal  # keep pushing, so it sags as little as possible
+                    continue
                 nxt = clamp_step(cur[i], goal)
                 if abs(goal - cur[i]) <= MAX_STEP:
                     nxt = goal
@@ -93,8 +101,30 @@ def main():
             check = read_sane(bus, "follower")
             for i, v in enumerate(check):
                 cur[i] = v
-            converged = all(abs(cur[joint_idx[n]] - goals[n]) <= TOL for n in targets)
-            if converged:
+            # gravity droop: a loaded joint can hold tens of ticks short of its
+            # goal forever. Accept that instead of burning the 30 s budget (the
+            # dashboard reports the job busy for that whole time).
+            for name in targets:
+                if name in settled_short:
+                    continue
+                err = abs(cur[joint_idx[name]] - goals[name])
+                if err <= TOL:
+                    continue
+                if best[name] - err >= STALL_TICKS:
+                    best[name] = err
+                    stall[name] = 0
+                else:
+                    stall[name] += 1
+                    if stall[name] >= STALL_LOOPS:
+                        settled_short.add(name)
+                        print(
+                            f"note {name}: settled {err} ticks short of {goals[name]} "
+                            f"(gravity/stiction) — accepting",
+                            flush=True,
+                        )
+            if all(
+                n in settled_short or abs(cur[joint_idx[n]] - goals[n]) <= TOL for n in targets
+            ):
                 break
             if not stepped:
                 break  # not moving toward goal anymore — stuck
