@@ -20,6 +20,12 @@ Confirm with `hermes skills list | findstr nexarm`. (`hermes skills install <url
 SKILL.md>` also exists, but it fetches only the SKILL.md, leaving the linked scripts
 and references behind — prefer the copy.)
 
+## Keeping the repo copy current
+
+The tree here is a snapshot of the skill as it stands. After editing the skill on
+either laptop, run `hermes\sync-skill.bat` to copy the *live* skill back over this
+one, then commit: `git diff -- hermes` to review, `git add hermes && git commit`.
+
 ## Not in git — copy these by hand
 
 | Item | Size | Why |
