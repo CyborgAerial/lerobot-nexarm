@@ -1,5 +1,7 @@
-import json, numpy as np, pyarrow.parquet as pq
-root = 'C:/Users/bon3z/.cache/huggingface/lerobot/local/nexarm_pick3_20261127_080214'
+import json, os, numpy as np, pyarrow.parquet as pq
+# the pick3 capture, timestamped by LeRobot when it was written; point this at
+# whatever local/<name>_<stamp> folder your machine has (see the skill's record section)
+root = os.path.expanduser('~/.cache/huggingface/lerobot/local/nexarm_pick3_20261127_080214')
 info = json.load(open(root + '/meta/info.json'))
 J = {n: i for i, n in enumerate(info['features']['observation.state']['names'])}
 data = pq.read_table(root + '/data/chunk-000/file-000.parquet').to_pandas()

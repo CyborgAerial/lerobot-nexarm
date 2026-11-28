@@ -1,9 +1,16 @@
 @echo off
-REM Voice control for the NexArm: mic -> Vosk (offline) -> speak -> dashboard HTTP.
+REM Voice control for the NexArm: mic -> Vosk (offline) -> spoken reply -> dashboard HTTP.
 REM Needs the dashboard running in another window (run_dashboard.bat).
-REM Ctrl+C to stop. Options: --list-mics, --probe-mic, --text "next arm status",
-REM --voice "Microsoft Zira Desktop", --no-confirm, --mute
-cd /d C:\Users\bon3z\lerobot-nexarm
-C:\Users\bon3z\miniconda3\Scripts\activate.bat nexarm
-python web\voice.py %*
+REM Ctrl+C to stop. Useful flags: --commands, --list-mics, --probe-mic,
+REM   --text "next arm status", --voice "Microsoft Zira Desktop", --no-confirm, --mute
+setlocal
+cd /d "%~dp0"
+set "CONDA_ROOT=%USERPROFILE%\miniconda3"
+if not exist "%CONDA_ROOT%\envs\nexarm\python.exe" (
+  echo NexArm conda env not found at "%CONDA_ROOT%\envs\nexarm".
+  echo Edit CONDA_ROOT in this file, or follow hermes\SETUP-NEW-LAPTOP.md.
+  pause
+  exit /b 1
+)
+"%CONDA_ROOT%\envs\nexarm\python.exe" web\voice.py %*
 pause

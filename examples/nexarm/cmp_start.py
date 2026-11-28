@@ -2,9 +2,11 @@ import av, json
 import numpy as np
 import pyarrow.parquet as pq
 import cv2
-root = 'C:/Users/bon3z/.cache/huggingface/lerobot/local/nexarm_pick3_20261127_080214'
-out = 'C:/Users/bon3z/lerobot-nexarm/outputs/p3cmp/'
-import os; os.makedirs(out, exist_ok=True)
+import os
+
+root = os.path.expanduser('~/.cache/huggingface/lerobot/local/nexarm_pick3_20261127_080214')
+out = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'outputs', 'p3cmp'))
+os.makedirs(out, exist_ok=True)
 
 info = json.load(open(root + '/meta/info.json'))
 J = {n: i for i, n in enumerate(info['features']['observation.state']['names'])}

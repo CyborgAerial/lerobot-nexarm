@@ -1,0 +1,54 @@
+# Phrases spoken by scripts/synth_test_wavs.py — one utterance per line.
+# Blank lines and lines starting with '#' are skipped.
+#
+# Keep the wake word spelled "nexarm": a human says it that way, and the offline
+# Vosk model renders it as "next arm" — that mishear is the point of this corpus.
+# Anything that resolves to the wrong intent (or to no intent) is a phrase-table
+# bug in web/voice.py, not a quirk of this file.
+
+# --- commands ---
+nexarm status
+nexarm pose
+nexarm stop
+nexarm hold
+nexarm take a snapshot
+nexarm dry run
+nexarm teleop on
+nexarm teleop off
+nexarm go home
+nexarm go to the pickup home pose
+nexarm pick up the screwdriver
+nexarm run the policy
+nexarm release the torque
+nexarm go limp
+nexarm cancel
+nexarm what is your status
+
+# --- confirmation answers (the yes/no reader) ---
+yes
+no
+do it
+do not
+go ahead
+no thanks
+hmm
+
+# --- distractors: none of these may ever resolve to a command ---
+let us talk about something else entirely
+the weather is nice today
+I will go to the store later
+please stop by the shop on your way home
+that is a nice pose for the camera
+hold on a second, I need to think
+release the pressure from the tire
+the status of the project is unclear
+run the policy review meeting tomorrow
+can you take a picture of the sunset
+what is your name
+stop the music
+go home and sleep
+let me hold your hand
+grab the screwdriver from the drawer
+the arm looks good today
+i need a snapshot of the release notes
+next time we should try the elbow

@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,7 +45,13 @@ WEB = Path(__file__).resolve().parent
 CAPS = WEB / "caps"
 CAPS.mkdir(exist_ok=True)
 
-CONDA_PY = Path(r"C:/Users/bon3z/miniconda3/envs/nexarm/python.exe")
+# Jobs run with the interpreter that runs this server, which must be the
+# `nexarm` env python — so there is no per-user path to edit on a new laptop
+# (see hermes/SETUP-NEW-LAPTOP.md).
+CONDA_PY = Path(sys.executable)
+# Machine-specific defaults — override on the command line instead of editing this
+# file (run_dashboard.bat passes flags through):
+#   python web/server.py --follower-port COM4 --leader-port COM5 --front-cam 1 --wrist-cam 0
 FOLLOWER_PORT = "COM6"
 LEADER_PORT = "COM7"
 FRONT_CAM, WRIST_CAM = 1, 0     # re-check with scripts/camera_snapshot.py after any replug
@@ -390,12 +397,25 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    global FOLLOWER_PORT, LEADER_PORT, FRONT_CAM, WRIST_CAM
+    ap = argparse.ArgumentParser(description="NexArm dashboard (stdlib HTTP, one arm job at a time)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
+    # machine-specific settings: pass these rather than editing this file on a new laptop
+    ap.add_argument("--follower-port", default=FOLLOWER_PORT)
+    ap.add_argument("--leader-port", default=LEADER_PORT)
+    ap.add_argument("--front-cam", type=int, default=FRONT_CAM)
+    ap.add_argument("--wrist-cam", type=int, default=WRIST_CAM)
     args = ap.parse_args()
+    FOLLOWER_PORT, LEADER_PORT = args.follower_port, args.leader_port
+    FRONT_CAM, WRIST_CAM = args.front_cam, args.wrist_cam
     print(f"NexArm dashboard -> http://{args.host}:{args.port}")
+    print(f"  follower {FOLLOWER_PORT}, leader {LEADER_PORT}, "
+          f"front cam {FRONT_CAM}, wrist cam {WRIST_CAM}")
     print(f"  concurrency: 1 arm command at a time (serial lock on {FOLLOWER_PORT})")
+    if not (REPO / PICK3 / "model.safetensors").exists():
+        print(f"  WARNING: policy checkpoint missing at {PICK3} — rollout and dryrun will\n"
+              f"           fail until it is copied (see hermes/SETUP-NEW-LAPTOP.md)")
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     try:
         srv.serve_forever()

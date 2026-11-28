@@ -1,0 +1,12 @@
+# Installed on top of `pip install -e ".[nexarm,training]"` in the nexarm env.
+# Versions measured on the original laptop (Windows 11, RTX 4060, driver 566.07).
+# torch and torchvision are pinned TOGETHER: a mismatched pair fails with
+# "torchvision::nms does not exist".
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.11.0+cu126
+torchvision==0.26.0+cu126
+torchcodec==0.11.1
+rerun-sdk==0.33.1
+pyserial==3.5
+vosk==0.3.45
+sounddevice==0.5.6
