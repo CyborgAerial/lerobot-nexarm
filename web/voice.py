@@ -55,6 +55,11 @@ DEFAULT_DASH = "http://127.0.0.1:8000"
 SR = 16000              # what Vosk wants
 BLOCK = 8000            # 0.5 s of audio per recognizer chunk
 POSE_TOL = 400          # ticks: how far from the recorded start is "close enough"
+# Default TTS voice. Linux espeak-ng names are language+accent codes; "en-gb"
+# is a plainer British voice than the unmarked default (which is male US-ish).
+# Windows takes SAPI names instead ("Microsoft Zira Desktop"), so leave it None
+# there and let SAPI pick the system default rather than pass an invalid name.
+DEFAULT_TTS_VOICE = None if os.name == "nt" else "en-gb"
 HOME = {"pan": 2355, "lift": 1518, "elbow": 994, "wflex": 2592, "wroll": 2414, "grip": 1195}
 SHORT = {"shoulder_pan": "pan", "shoulder_lift": "lift", "elbow_flex": "elbow",
          "wrist_flex": "wflex", "wrist_roll": "wroll", "gripper": "grip"}
@@ -123,7 +128,7 @@ class Speaker:
     With none installed it degrades to console-only instead of failing.
     """
 
-    def __init__(self, voice: str | None = None, rate: int = 1, off: bool = False,
+    def __init__(self, voice: str | None = DEFAULT_TTS_VOICE, rate: int = 1, off: bool = False,
                  volume: int = 200):
         self.off = off
         self.proc: subprocess.Popen | None = None
@@ -879,9 +884,9 @@ def main() -> None:
     ap.add_argument("--dash", default=DEFAULT_DASH, help="dashboard base URL")
     ap.add_argument("--model", default=str(DEFAULT_MODEL), help="vosk model dir")
     ap.add_argument("--mic", type=int, default=None, help="sounddevice input index")
-    ap.add_argument("--voice", default=None,
+    ap.add_argument("--voice", default=DEFAULT_TTS_VOICE,
                     help='Windows: SAPI voice, e.g. "Microsoft Zira Desktop". '
-                         'Linux: espeak voice, e.g. "en-gb" or "en-us+f3"')
+                         'Linux: espeak voice, e.g. "en-gb" (default), "en-us+f3"')
     ap.add_argument("--rate", type=int, default=1,
                     help="Windows: SAPI rate -10..10. Linux: mapped onto espeak speed")
     ap.add_argument("--volume", type=int, default=200,
