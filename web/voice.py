@@ -101,6 +101,7 @@ _PS_TTS = r"""
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $s.Rate = {rate}
+$s.Volume = {volume}
 {voice_line}
 [Console]::Out.WriteLine('READY'); [Console]::Out.Flush()
 while ($true) {{
@@ -122,7 +123,8 @@ class Speaker:
     With none installed it degrades to console-only instead of failing.
     """
 
-    def __init__(self, voice: str | None = None, rate: int = 1, off: bool = False):
+    def __init__(self, voice: str | None = None, rate: int = 1, off: bool = False,
+                 volume: int = 200):
         self.off = off
         self.proc: subprocess.Popen | None = None
         self.q: queue.Queue[str] = queue.Queue()
@@ -136,6 +138,11 @@ class Speaker:
             for cand in (["espeak-ng"], ["espeak"], ["spd-say", "-w"], ["say"]):
                 if shutil.which(cand[0]):
                     self.cmd = cand + ([voice] if voice and cand[0] in ("espeak-ng", "espeak") else [])
+                    if cand[0] in ("espeak-ng", "espeak"):
+                        # espeak's own default (100 = 0 dB-ish on this box, mean
+                        # about -21 dB) sounds quiet next to everything else on
+                        # the machine; 200 is its maximum and measured ~+5 dB.
+                        self.cmd += ["-a", str(max(0, min(200, volume)))]
                     if rate != 1 and cand[0] in ("espeak-ng", "espeak"):
                         self.cmd += ["-s", str(max(80, 175 + 12 * rate))]
                     self.mode = "cli"
@@ -145,7 +152,7 @@ class Speaker:
                 "(install one: sudo apt install espeak-ng)")
             return
 
-        script = _PS_TTS.format(rate=rate,
+        script = _PS_TTS.format(rate=rate, volume=volume,
                                 voice_line=f"$s.SelectVoice('{voice}')" if voice else "")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
@@ -877,6 +884,9 @@ def main() -> None:
                          'Linux: espeak voice, e.g. "en-gb" or "en-us+f3"')
     ap.add_argument("--rate", type=int, default=1,
                     help="Windows: SAPI rate -10..10. Linux: mapped onto espeak speed")
+    ap.add_argument("--volume", type=int, default=200,
+                    help="speech loudness 0..200 (espeak amplitude / SAPI volume). "
+                         "200 is the default because this box's audio is quiet")
     ap.add_argument("--mute", action="store_true", help="no TTS, console log only")
     ap.add_argument("--no-wake", action="store_true", help="accept commands without the wake word")
     ap.add_argument("--grammar", action="store_true", help="constrain Vosk to the command phrases")
@@ -921,7 +931,8 @@ def main() -> None:
         scan_dir(Path(args.scan), listener, args.no_wake)
         return
 
-    speaker = Speaker(voice=args.voice, rate=args.rate, off=args.mute)
+    speaker = Speaker(voice=args.voice, rate=args.rate, off=args.mute,
+                      volume=args.volume)
     if args.wav:
         txt = listener.transcript_of_wav(Path(args.wav))
         m = parse(txt, no_wake=args.no_wake)
