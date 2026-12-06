@@ -6,3 +6,6 @@ nexarm.xml
 scene.xml
 out/
 MUJOCO_LOG.TXT
+# Local env / bytecode
+.venv/
+__pycache__/

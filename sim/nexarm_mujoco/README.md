@@ -12,13 +12,31 @@ This is a starting model, not a validated digital twin. The section
 ## Use
 
 ```bash
-cd sim/nexarm_mujoco
-pip install -r requirements.txt   # or prefix each command with:
-                                  #   uv run --no-project --python 3.12 --with-requirements requirements.txt
+cd ~/lerobot-nexarm/sim/nexarm_mujoco   # = <repo root>/sim/nexarm_mujoco
+
+# One-time env. This box has python3 (3.14) but no `python` and no system pip,
+# so build a venv with uv instead of using `pip install`.
+uv venv --python 3.12 .venv && . .venv/bin/activate
+uv pip install -r requirements.txt
+
 python fetch_assets.py       # once: download Hiwonder's URDF + meshes (31 MB, not committed)
 python build_model.py        # generate nexarm.xml + scene.xml from calibration.py
-python verify.py             # run the checks below, write images to out/
-python -m mujoco.viewer --mjcf=scene.xml   # interactive viewer (needs a display)
+python verify.py             # run the checks below, write images to out/ (headless is fine)
+python -m mujoco.viewer --mjcf=scene.xml   # interactive viewer (needs DISPLAY)
+```
+
+Alternative without a venv, one command per line:
+
+```bash
+uv run --no-project --python 3.12 --with-requirements requirements.txt python verify.py
+```
+
+If the viewer dies with `could not initialize GLFW`, you are outside the desktop
+session. On this machine the running session is GNOME/Wayland with Xwayland on
+`:0`, and its cookie is not in `~/.Xauthority`, so:
+
+```bash
+DISPLAY=:0 XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.* python -m mujoco.viewer --mjcf=scene.xml
 ```
 
 The URDF, meshes and generated XML are git-ignored: Hiwonder/NexArm has no
