@@ -38,6 +38,7 @@ For on‑device perception, NexArm integrates a 6 TOPS K230 vision module, allow
 
 - [Hardware Overview](#hardware-overview)
 - [Installation](#installation)
+- [Running the NexArm from a laptop](NEXARM-LAPTOP.md)
 - [Step 1: Find Serial Ports](#step-1-find-serial-ports)
 - [Step 2: Find Cameras](#step-2-find-cameras)
 - [Step 3: Teleoperation Test](#step-3-teleoperation-test)
@@ -100,13 +101,18 @@ cd lerobot-nexarm
 conda create -n nexarm python=3.12 -y
 conda activate nexarm
 
-pip install -e ".[nexarm]"
+pip install -e ".[training,viz]"
 ```
+
+`[training,viz]` is the correct extra: this fork has no `nexarm` extra, so
+`pip install -e ".[nexarm]"` prints `does not provide the extra 'nexarm'` and
+installs nothing. `training` brings the dataset stack and pyserial, `viz` brings
+rerun (teleoperate/record/rollout import it).
 
 To enable real-time Rerun visualization during teleoperation:
 
 ```bash
-pip install -e ".[nexarm,viz]"
+pip install -e ".[training,viz]"
 ```
 
 ### Option B — venv
@@ -123,7 +129,10 @@ python -m venv .venv
 # Linux / macOS:
 source .venv/bin/activate
 
-pip install -e ".[nexarm]"
+# On a laptop with no NVIDIA GPU, CPU wheels avoid 2.5 GB of CUDA libs:
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -e ".[training,viz]"
+pip install "pyserial>=3.5,<4.0"
 ```
 
 ### Verify
@@ -137,6 +146,17 @@ python -c "from lerobot.robots.nexarm_follower import NexArmFollower; print('OK'
 1. Plug the **follower arm** ESP32 into the PC via USB.
 2. Plug the **leader arm** ESP32 into the PC via USB.
 3. Plug in both USB cameras (front + wrist).
+
+Then check the whole laptop in one read-only pass — packages, `dialout`/`video`
+groups, serial ports, a position read per arm, camera stills and the sim:
+
+```bash
+python examples/nexarm/preflight.py --follower /dev/ttyUSB0 --leader /dev/ttyUSB1 --cams 0 1
+```
+
+The full laptop runbook (setup → preflight → teleop → record → train → rollout,
+with the Linux/Windows deltas and a troubleshooting table) is
+[`NEXARM-LAPTOP.md`](NEXARM-LAPTOP.md).
 
 ### Platform Support
 
