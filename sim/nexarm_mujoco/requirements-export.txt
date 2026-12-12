@@ -1,0 +1,17 @@
+# Install in a separate environment with uv pip install --torch-backend cpu
+torch==2.10.0
+torchvision==0.25.0
+datasets>=4.7,<5
+huggingface-hub>=1,<2
+draccus==0.10.0
+einops
+av==15.1.0
+opencv-python-headless
+termcolor
+gymnasium
+numpy>=2,<2.3
+packaging
+safetensors
+jsonlines
+deepdiff
+setuptools<81

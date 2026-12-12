@@ -9,3 +9,5 @@ MUJOCO_LOG.TXT
 # Local env / bytecode
 .venv/
 __pycache__/
+.venv-export/
+recordings/

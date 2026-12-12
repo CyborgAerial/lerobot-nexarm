@@ -9,6 +9,35 @@ driver, `lerobot.robots.nexarm_follower.NexArmFollower`. It does not import
 This is a starting model, not a validated digital twin. The section
 "Measure these" lists what has to be checked against your arm.
 
+## Interactive Studio (Ubuntu desktop)
+
+From this directory after the model setup below, run `.venv/bin/python studio.py`.
+This runs only the simulated servos, never a serial port. Drag to orbit, scroll to zoom,
+and double-click to recenter. The wrist and front cameras stay fixed to their mounts.
+The numbers are measured → requested encoder counts. Moving several sliders is allowed.
+
+1. Reset the scene, name the task, and click Record. Recording resumes paused physics.
+2. Try **Above cube → Lower → Close → Above cube**, waiting for each move to settle.
+   Presets target the original cube location; only Reset scene restores the cube.
+3. Pause freezes physics and recording. Stop & save keeps the episode. Discard removes
+   only the unsaved take. Reset is disabled during recording.
+4. Open folder shows `recordings/`. Each episode has `info.json`, `frames.jsonl` and
+   numbered high-quality JPEGs in `front/` and `wrist/`. State and images are sampled
+   before applying the matching target. Sampling is 30 Hz in simulation time, not
+   guaranteed wall-clock speed. Hidden `.take-*` folders are unfinished captures.
+5. **Export LeRobot** converts all completed episodes to a new local image-backed
+   dataset under `recordings/lerobot-*` with this checkout's writer. No uploads.
+   Keep sufficient disk space for both copies. See `recordings/export.log` for errors.
+   This requires a separate optional CPU environment, installed once:
+
+```bash
+uv venv --python 3.12 .venv-export
+uv pip install --python .venv-export/bin/python --torch-backend cpu -r requirements-export.txt
+```
+
+Test the capture UI without opening a desktop window:
+`MUJOCO_GL=egl xvfb-run -a .venv/bin/python check_studio.py`.
+
 ## Use
 
 ```bash

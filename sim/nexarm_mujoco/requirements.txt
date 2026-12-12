@@ -3,3 +3,4 @@ mujoco>=3.2
 numpy
 trimesh
 imageio
+Pillow>=10,<13
