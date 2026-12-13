@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import tkinter as tk
 from datetime import datetime
@@ -124,7 +125,20 @@ class Studio(tk.Tk):
         self.frame = 0
         self.job = None
         self.exporter = None
+        self.lab = None
         head = strip(self)
+        self.act_btn = tk.Button(
+            head,
+            text="ACT   /   Train & evaluate",
+            command=self.open_act,
+            fg=BG,
+            bg=TEAL,
+            relief="flat",
+            font=("DejaVu Sans", 10, "bold"),
+            padx=12,
+            pady=6,
+        )
+        self.act_btn.pack(side="right", padx=8)
         label(head, "NEXARM   /   Studio", INK, 16, True).pack(side="left")
         label(head, "    ●  SIMULATION ONLY", TEAL, 9, True).pack(side="left")
         self.status = label(head, "", MUTED, 10, True)
@@ -223,6 +237,7 @@ class Studio(tk.Tk):
         self.drop = button(bar, "Discard", self.ask_drop)
         button(bar, "Open folder", lambda: subprocess.Popen(["xdg-open", str(root)]))
         self.export = button(bar, "Export LeRobot", self.convert)
+        self.batch_panel()
         self.note = label(
             self,
             "Move the sliders or use Above cube → Lower → Close → Above cube. Let each move settle.",
@@ -231,6 +246,14 @@ class Studio(tk.Tk):
         self.note.pack(fill="x", pady=4)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.buttons()
+
+    def open_act(self):
+        from act_panel import ActPanel
+
+        if self.lab is None:
+            self.lab = ActPanel(self)
+        self.lab.deiconify()
+        self.lab.lift()
 
     def view_home(self):
         self.cam.lookat[:] = (0.13, 0, 0.155)
@@ -259,8 +282,16 @@ class Studio(tk.Tk):
             b.config(state="disabled" if active else "normal")
         for b in (self.save, self.drop):
             b.config(state="normal" if active else "disabled")
+        busy = bool(self.worker or self.exporter or active)
+        for widget in [self.generate_btn, *self.fields]:
+            widget.config(state="disabled" if busy else "normal")
+        self.stop_btn.config(state="normal" if self.worker else "disabled")
+        self.open_btn.config(state="normal" if self.batch else "disabled")
+        self.batch_export.config(state="normal" if self.batch and not busy else "disabled")
+        if self.worker:
+            self.record.config(state="disabled")
         self.pause.config(text="Resume" if self.paused else "Pause")
-        self.export.config(state="disabled" if self.exporter or active else "normal")
+        self.export.config(state="disabled" if busy else "normal")
 
     def toggle(self):
         self.paused = not self.paused
@@ -302,23 +333,109 @@ class Studio(tk.Tk):
         self.note.config(text="Take discarded. Saved episodes are unchanged.")
         self.buttons()
 
-    def convert(self):
-        if not any(self.root.glob("episode-*")):
+    def batch_panel(self):
+        bar = strip(self)
+        label(bar, "AUTO   /   RED CUBE    ", TEAL, 9, True).pack(side="left")
+        self.fields = []
+        for name, value in [("Episodes", 5), ("Seed", int(time.time()) % 1000000)]:
+            label(bar, name, MUTED).pack(side="left", padx=5)
+            field = tk.Entry(bar, width=8, bg=PANEL, fg=INK, insertbackground=INK, relief="flat")
+            field.insert(0, str(value))
+            field.pack(side="left", ipady=7, padx=(0, 10))
+            self.fields.append(field)
+        self.worker = None
+        self.batch = next(
+            (p for p in sorted(self.root.glob("batch-*"), reverse=True) if any(p.glob("episode-*"))), None
+        )
+        self.generate_btn = button(bar, "Generate", self.begin_batch, TEAL)
+        self.stop_btn = button(bar, "Stop batch", self.stop_batch)
+        self.open_btn = button(bar, "Open batch", lambda: subprocess.Popen(["xdg-open", str(self.batch)]))
+        self.batch_export = button(bar, "Export batch", lambda: self.convert(self.batch))
+        self.progress = label(
+            self,
+            "Randomized scenes   ·   Successful lifts only   ·   Separate from manual recordings",
+            MUTED,
+            9,
+        )
+        self.progress.pack(fill="x")
+
+    def begin_batch(self):
+        try:
+            count, seed = [int(f.get()) for f in self.fields]
+            if not 1 <= count <= 10000 or not 0 <= seed <= 2**32 - 1:
+                raise ValueError
+        except ValueError:
+            self.progress.config(text="Enter 1–10000 episodes and an integer seed between 0 and 4294967295.")
+            return
+        if count >= 100 and not messagebox.askyesno(
+            "Large batch", f"Generate {count} episodes? This may use several GB of disk space."
+        ):
+            return
+        self.batch = self.root / datetime.now().strftime("batch-%Y%m%d-%H%M%S-%f")
+        self.batch.mkdir()
+        self.batch_log = self.batch.with_suffix(".log")
+        with self.batch_log.open("w") as stream:
+            self.worker = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(HERE / "generate.py"),
+                    "--output",
+                    str(self.batch),
+                    "--episodes",
+                    str(count),
+                    "--seed",
+                    str(seed),
+                ],
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+            )
+        self.progress.config(
+            text=f"Generating {count} picks in a separate simulation. Manual camera views stay live."
+        )
+        self.buttons()
+        self.after(500, self.poll_batch)
+
+    def stop_batch(self):
+        (self.batch / "STOP").touch()
+        self.progress.config(text="Stopping… successful episodes will be retained.")
+        self.stop_btn.config(state="disabled")
+
+    def poll_batch(self):
+        code = self.worker.poll()
+        lines = self.batch_log.read_text(errors="replace").splitlines()
+        if code is None:
+            if len(lines) > 1:
+                self.progress.config(text=lines[-1][:120])
+            self.after(500, self.poll_batch)
+            return
+        self.worker = None
+        total = sum(1 for _ in self.batch.glob("episode-*"))
+        result = (
+            "Error: see " + self.batch_log.name
+            if code
+            else ("Stopped" if (self.batch / "STOP").exists() else "Complete")
+        )
+        self.progress.config(text=f"{result}   ·   {total} saved   ·   {self.batch.name}")
+        self.buttons()
+
+    def convert(self, folder=None):
+        folder = folder or self.root
+        if not any(folder.glob("episode-*")):
             self.note.config(text="Save an episode before exporting.")
             return
         python = HERE / ".venv-export/bin/python"
         if not python.exists():
             self.note.config(text="See README: install the optional export environment first.")
             return
-        self.dest = self.root / datetime.now().strftime("lerobot-%Y%m%d-%H%M%S")
-        self.log = (self.root / "export.log").open("w")
+        self.dest = folder / datetime.now().strftime("lerobot-%Y%m%d-%H%M%S")
+        self.log = (folder / "export.log").open("w")
         self.exporter = subprocess.Popen(
             [str(python), str(HERE / "export_studio.py"), str(self.dest)],
             stdout=self.log,
             stderr=subprocess.STDOUT,
         )
         self.buttons()
-        self.note.config(text="Exporting all saved episodes locally…")
+        self.note.config(text="Exporting selected folder locally…")
         self.after(500, self.check_export)
 
     def check_export(self):
@@ -387,6 +504,20 @@ class Studio(tk.Tk):
         self.job = self.after(max(1, round(1000 * (1 / FPS - time.monotonic() + start))), self.loop)
 
     def close(self):
+        if self.lab and self.lab.proc:
+            self.open_act()
+            messagebox.showinfo(
+                "ACT running",
+                "Stop the active job or wait for it to finish before closing Studio.",
+                parent=self.lab,
+            )
+            return
+        if self.worker:
+            if messagebox.askyesno(
+                "Generation running", "Stop generation? Close again after the batch stops."
+            ):
+                self.stop_batch()
+            return
         if self.take:
             choice = messagebox.askyesnocancel("Recording", "Save before closing? No discards this take.")
             if choice is None:

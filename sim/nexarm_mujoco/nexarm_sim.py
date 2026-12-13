@@ -30,7 +30,7 @@ NAMES = [j.name for j in cal.ARM_JOINTS] + [cal.GRIPPER_NAME]
 class NexArmSim:
     def __init__(
         self,
-        xml: str | Path = HERE / "scene.xml",
+        xml: str | Path | mujoco.MjModel = HERE / "scene.xml",
         fps: int = cal.CAM_FPS,
         cameras: tuple[str, ...] = ("front", "wrist"),
         width: int = cal.CAM_W,
@@ -39,7 +39,7 @@ class NexArmSim:
         motion_acc: int = cal.MOTION_ACC,
         ideal_servos: bool = False,
     ):
-        self.model = mujoco.MjModel.from_xml_path(str(xml))
+        self.model = xml if isinstance(xml, mujoco.MjModel) else mujoco.MjModel.from_xml_path(str(xml))
         self.data = mujoco.MjData(self.model)
         self.fps = fps
         self.dt = self.model.opt.timestep

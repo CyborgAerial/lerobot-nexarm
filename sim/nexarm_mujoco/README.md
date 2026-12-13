@@ -9,6 +9,64 @@ driver, `lerobot.robots.nexarm_follower.NexArmFollower`. It does not import
 This is a starting model, not a validated digital twin. The section
 "Measure these" lists what has to be checked against your arm.
 
+## ACT training and live evaluation
+
+Use **ACT / Train & evaluate** at the top of Studio. The training worker uses
+`.venv-export` (install or update it with the export instructions below).
+Choose a `batch-*` directory or the image-backed `lerobot-*` export inside it.
+**Train ACT** fits the local checkout's ACTPolicy; settings are optimizer steps,
+minibatch size and seed. The loss plot shows sampled training L1, not validation.
+The included environment uses CPU. A compatible CUDA-enabled Torch/torchvision
+pair in that environment enables automatic GPU selection. Inputs are six measured
+counts and both RGB views resized to 96×72. This compact ACT uses a ResNet18
+trained from scratch, 20-action chunks, no VAE, and masks episode boundaries.
+A temporary disk cache holds resized RGB pairs. Stop cancels without saving a
+partial model. A completed run automatically selects its policy folder.
+
+**Watch trials** loads the selected Studio policy and runs 180 frames per trial
+with a new randomized scene for each trial index. Use a different seed from data
+generation; repeat the evaluation seed to compare policies. Only observations
+feed inference. The controller replans after eight actions, clamps requested counts
+to simulator limits, and does not call the expert. A success requires at least ten
+consecutive samples with both pads contacting the cube at ≥50 mm lift. This counts
+successful lifts even if the cube drops later. These are not hardware results.
+
+Run folder opens `recordings/act/<run>/` (git-ignored). Keep `policy/studio.json`
+with config and weights: it holds preprocessing statistics. `loss.jsonl` logs steps;
+evaluation `scores.jsonl` records each scene, commands and outcome. The panel
+shows live images; only the latest composite is kept. Closing the panel hides it;
+use Stop to cancel. Smoke tests after generating and exporting a batch:
+`.venv-export/bin/python check_act.py` and `xvfb-run -a .venv/bin/python check_panel.py`.
+
+## Automatic red-cube demonstrations
+
+In Studio, set Episodes and Seed and click **Generate**. This runs a separate
+simulation, not the live manual cameras. **Stop batch** cancels the current attempt,
+keeping finished picks. **Open batch** opens the latest batch. **Export batch**
+writes a LeRobot dataset there, separate from manual recordings. Use a different
+seed for new scenes; repeating a seed repeats the sampling sequence.
+
+```bash
+# From sim/nexarm_mujoco, after setup. A new batch directory is printed at startup.
+.venv/bin/python generate.py --episodes 20 --seed 123
+# For any prior batch, replace BATCH with its directory name; destination must be new.
+.venv-export/bin/python export_studio.py recordings/BATCH/lerobot-data
+.venv/bin/python check_generate.py
+```
+
+Each attempt varies cube position, yaw, edge length (27–36 mm), red shade, mass,
+friction, table tint/checker spacing, lighting, camera offsets and fields of view,
+starting counts and servo speed/acceleration. The IK controller uses the known cube
+location. It interpolates targets through approach, descent, pinch and lift. Only
+picks with both pads contacting the cube and at least 50 mm of lift at each of the
+last 10 sampled frames are saved. The run stops after four attempts per requested
+success on average or below 2 GiB of free space. Monitor disk space for large exports.
+
+`recordings/batch-*/attempts.jsonl` logs outcomes. Each saved episode includes
+`domain.json` with sampled parameters and minimum final lift. Keep the raw batch
+for provenance; this sidecar is not included in LeRobot features. Varying scenes
+does not validate real robot calibration. Do not replay these targets on hardware.
+
 ## Interactive Studio (Ubuntu desktop)
 
 From this directory after the model setup below, run `.venv/bin/python studio.py`.

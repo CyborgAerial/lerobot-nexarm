@@ -1,5 +1,5 @@
 # Simulation only; none of these are needed to drive the real arm.
-mujoco>=3.2
+mujoco>=4.1.0
 numpy
 trimesh
 imageio
